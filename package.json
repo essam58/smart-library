@@ -1,0 +1,10 @@
+{
+  "name": "smart-library",
+  "version": "1.0.0",
+  "description": "مكتبتي الذكية — أرشيف شخصي للصور والفيديو يعمل محلياً",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=16" },
+  "license": "MIT",
+  "private": true
+}
