@@ -1,35 +1,22 @@
 name: Build Windows EXE
 
 on:
-  push:
-    branches: [ "main" ]
-  workflow_dispatch: # يسمح لك بتشغيل البناء يدوياً من واجهة غيت هوب
+  workflow_dispatch: {}
 
 jobs:
   build:
-    runs-on: windows-latest # استخدام سيرفر ويندوز للبناء
-
+    runs-on: windows-latest
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install
+        working-directory: desktop-app
+        run: npm install
+      - name: Build installer and portable exe
+        working-directory: desktop-app
+        run: npm run dist
+      - uses: actions/upload-artifact@v4
         with:
-          python-version: '3.11'
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install pyinstaller
-          if (Test-Path requirements.txt) { pip install -r requirements.txt }
-
-      - name: Build EXE with PyInstaller
-        run: |
-          pyinstaller --onefile --windowed main.py
-
-      - name: Upload EXE artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Windows-Executable
-          path: dist/*.exe
+          name: smart-library-windows
+          path: desktop-app/dist/*.exe
