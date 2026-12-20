@@ -1,0 +1,8 @@
+{
+  "appId": "app.smartlibrary.mobile",
+  "appName": "مكتبتي الذكية",
+  "webDir": "www",
+  "backgroundColor": "#0b0d17",
+  "server": { "androidScheme": "https" },
+  "android": { "allowMixedContent": false }
+}
