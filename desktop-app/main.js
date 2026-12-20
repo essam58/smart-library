@@ -3,6 +3,7 @@
    المنفذ ثابت كي يبقى «مصدر» الصفحة ثابتاً فتبقى مكتبتك ومجلد الحفظ بين مرات التشغيل. */
 const { app, BrowserWindow, shell, session, dialog } = require('electron');
 const path = require('path'), http = require('http');
+process.on('uncaughtException', (e) => console.error('خطأ غير متوقع:', e && e.message));
 const PORT = Number(process.env.SL_PORT) || 38417;
 process.env.PORT = String(PORT);
 process.env.HOST = '127.0.0.1';
@@ -14,7 +15,15 @@ if (!app.requestSingleInstanceLock()) { app.quit(); } else {
   const ping = () => new Promise((res) => { const r = http.get({ host: '127.0.0.1', port: PORT, path: '/api/health', timeout: 800 }, (x) => { x.resume(); res(x.statusCode === 200); }); r.on('error', () => res(false)); r.on('timeout', () => { r.destroy(); res(false); }); });
   async function waitServer() { for (let i = 0; i < 60; i++) { if (await ping()) return true; await new Promise((r) => setTimeout(r, 250)); } return false; }
   async function create() {
-    try { require('./app/server.js'); } catch (e) { dialog.showErrorBox('مكتبتي الذكية', 'تعذّر تشغيل الخادم المحلي:\n' + e.message); app.quit(); return; }
+    try {
+      // server.js لا يستمع تلقائياً إلا عند تشغيله مباشرة بـ node، لذلك نشغّله هنا يدوياً
+      const { server } = require('./app/server.js');
+      await new Promise((res, rej) => { server.once('error', rej); server.listen(PORT, '127.0.0.1', res); });
+    } catch (e) {
+      const busy = e && e.code === 'EADDRINUSE';
+      dialog.showErrorBox('مكتبتي الذكية', busy ? 'المنفذ ' + PORT + ' مشغول بنسخة أخرى أو برنامج آخر. أغلقه وأعد المحاولة.' : 'تعذّر تشغيل الخادم المحلي:\n' + (e && e.message));
+      app.quit(); return;
+    }
     if (!(await waitServer())) { dialog.showErrorBox('مكتبتي الذكية', 'الخادم المحلي لم يستجب. أغلق أي نسخة أخرى وأعد المحاولة.'); app.quit(); return; }
     const ses = session.defaultSession;
     const allow = new Set(['fileSystem', 'clipboard-sanitized-write', 'clipboard-read']);
