@@ -1,0 +1,26 @@
+{
+  "name": "smart-library-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "مكتبتي الذكية — نسخة سطح المكتب (ويندوز)",
+  "author": "Smart Library",
+  "main": "main.js",
+  "scripts": {
+    "prepare-app": "node scripts/prepare.js",
+    "start": "node scripts/prepare.js && electron .",
+    "dist": "node scripts/prepare.js && electron-builder --win nsis portable --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "app.smartlibrary.desktop",
+    "productName": "Smart Library",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["main.js", "app/**/*"],
+    "win": { "target": ["nsis", "portable"], "icon": "build/icon.png" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "createStartMenuShortcut": true },
+    "artifactName": "SmartLibrary-${version}-${target}.${ext}"
+  }
+}
