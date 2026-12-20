@@ -20,7 +20,7 @@
     "directories": { "output": "dist", "buildResources": "build" },
     "files": ["main.js", "app/**/*"],
     "win": { "target": ["nsis", "portable"], "icon": "build/icon.png" },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "createStartMenuShortcut": true },
-    "artifactName": "SmartLibrary-${version}-${target}.${ext}"
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "createStartMenuShortcut": true, "artifactName": "SmartLibrary-Setup-${version}.${ext}" },
+    "portable": { "artifactName": "SmartLibrary-Portable-${version}.${ext}" }
   }
 }
