@@ -21,7 +21,14 @@ jobs:
           rm -rf www && mkdir www && cp -r ../public/. www/
           npx cap add android
           python3 scripts/brand.py android/app/src/main/res www/icon-512.png
+          MAN=android/app/src/main/AndroidManifest.xml
+          sed -i '0,/<application/s##<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n    <application android:requestLegacyExternalStorage="true"#' "$MAN"
+          grep -n "EXTERNAL_STORAGE\|<application" "$MAN"
           npx cap sync android
+      - name: Use a fixed signing key (so updates install over the old app)
+        run: |
+          mkdir -p ~/.android
+          cp android-app/debug.keystore ~/.android/debug.keystore
       - name: Build debug APK
         working-directory: android-app/android
         run: ./gradlew --no-daemon assembleDebug
