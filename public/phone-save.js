@@ -8,6 +8,7 @@ const PH_PLACES = [
   ['download', 'الذاكرة الداخلية › Download', 'EXTERNAL_STORAGE', 'Download'],
   ['pictures', 'الذاكرة الداخلية › Pictures', 'EXTERNAL_STORAGE', 'Pictures'],
   ['root', 'الذاكرة الداخلية › الجذر', 'EXTERNAL_STORAGE', ''],
+  ['appext', 'مساحة التطبيق (Android/data) — الأضمن', 'EXTERNAL', ''],
 ];
 /** مكان الحفظ الحالي: {dir: مجلد الإضافة، base: المسار النسبي، label: وصف} */
 function phoneLoc() {
@@ -92,7 +93,7 @@ function phoneBox() {
     PH_PLACES.map((p) => h('option', { value: p[0], selected: p[0] === (S.settings.phonePlace || 'documents') }, p[1])));
   const sub = h('input', { type: 'text', dir: 'ltr', translate: 'no', value: S.settings.phoneSub || 'Smart library', onChange: async () => { S.settings.phoneSub = safeName(sub.value.trim()) || 'Smart library'; sub.value = S.settings.phoneSub; await save('settings'); drawPath(); } });
   const pathLbl = h('p', { class: 'mut', dir: 'ltr', translate: 'no', style: { wordBreak: 'break-all', margin: '6px 0' } });
-  const drawPath = async () => { const L = phoneLoc(); pathLbl.textContent = '📁 /storage/emulated/0/' + (L.dir === 'DOCUMENTS' ? 'Documents/' : '') + L.base + '/' + ROOT_NAME; };
+  const drawPath = async () => { const L = phoneLoc(); pathLbl.textContent = '📁 /storage/emulated/0/' + (L.dir === 'DOCUMENTS' ? 'Documents/' : L.dir === 'EXTERNAL' ? 'Android/data/app.smartlibrary.mobile/files/' : '') + L.base + '/' + ROOT_NAME; };
   drawPath();
   return h('div', { class: 'field' }, h('span', {}, 'مكان الحفظ على الجوال'), sel,
     h('span', { style: { marginTop: '8px' } }, 'اسم المجلد'), sub, pathLbl,
