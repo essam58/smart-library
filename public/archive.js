@@ -60,6 +60,7 @@ async function diskMkTopic(cat, topic) {
 }
 /** الحفظ التلقائي لعنصر جديد أو منقول داخل مسار نوعه */
 async function autoWrite(it) {
+  if (NATIVE) { if (S.settings.phoneSave) await phoneAutoWrite(it); return; }
   if (!FS_OK || !S.settings.autoSave || !S.dirHandle) return;
   try {
     if (!(await diskReady())) {

@@ -1034,7 +1034,7 @@ async function openSettings() {
     h('span', {}, 'نقل الملفات من الجهاز بدل نسخها (يُحذف الأصل بعد نجاح الإضافة؛ يعمل في Chrome وEdge على الحاسوب)'));
   const directBox = h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: S.settings.directFallback !== false, onChange: async (e) => { S.settings.directFallback = e.target.checked; await save('settings'); } }),
     h('span', {}, 'إذا فشل الجلب عبر الخادم، جرّب الجلب مباشرة من متصفحي (يعمل مع المواقع التي تسمح بذلك)'));
-  body.append(langBox(), moveBox, directBox, dirBox, pathBox());
+  if (NATIVE) body.append(langBox(), directBox, phoneBox()); else body.append(langBox(), moveBox, directBox, dirBox, pathBox());
   if (FS_OK) {
     const au = h('input', { type: 'checkbox', checked: !!S.settings.autoSave, onChange: async () => {
       S.settings.autoSave = au.checked; await save('settings');

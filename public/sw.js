@@ -1,7 +1,7 @@
 'use strict';
 // يخزّن هيكل التطبيق فقط ليفتح دون اتصال بالخادم. لا يخزّن /api/ أبداً.
-const CACHE = 'smart-library-v14';
-const SHELL = ['./', 'index.html', 'style.css', 'i18n.js', 'i18n-data.js', 'app.js', 'archive.js', 'studio-fx.js', 'studio.js', 'collage.js', 'zip.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'smart-library-v15';
+const SHELL = ['./', 'index.html', 'style.css', 'i18n.js', 'i18n-data.js', 'app.js', 'archive.js', 'phone-save.js', 'studio-fx.js', 'studio.js', 'collage.js', 'zip.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
