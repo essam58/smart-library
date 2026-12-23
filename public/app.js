@@ -157,7 +157,7 @@ const DB = {
 /* ---------------- الحالة والبيانات الافتراضية ---------------- */
 const S = {
   items: [], tree: { cats: [] }, cats: [], tasks: [], progress: {}, settings: {},
-  view: 'library', q: '', fType: 'all', fCat: 'all', fPlace: 'all', schedMode: 'day', shareId: null, cleanup: null,
+  view: 'library', q: '', fType: 'all', fCat: 'all', fPlace: 'all', schedMode: 'day', schedRef: new Date(), shareId: null, cleanup: null,
 };
 const defSchedule = () => ({ mode: 'always', from: '08:00', to: '22:00', days: Array.from({ length: 7 }, () => ({ on: true, from: '08:00', to: '22:00' })) });
 const defHero = () => ({ image: { speed: 5, schedule: defSchedule() }, video: { schedule: defSchedule() } });
@@ -564,7 +564,7 @@ function folderOf(id) {
 /* ---------------- لوحة العرض التلقائي ---------------- */
 const Hero = {
   el: null, tab: 'fav-img', manual: false, idx: 0, timer: null, urls: new Map(), playing: true, muted: true, list: [], sig: '', stage: null,
-  init() { this.el = h('section', { class: 'hero' }); setInterval(() => { if (S.view === 'library') this.refresh(); }, 30000); },
+  init() { this.box = h('section', { class: 'hero' }); this.bar = h('div', { class: 'hero-tabs' }); this.el = h('div', { class: 'hero-wrap' }, this.box, this.bar); setInterval(() => { if (S.view === 'library') this.refresh(); }, 30000); },
   url(it) { if (!this.urls.has(it.id)) this.urls.set(it.id, URL.createObjectURL(it.blob)); return this.urls.get(it.id); },
   listFor(f) { return f.itemIds.map((id) => S.items.find((i) => i.id === id)).filter((i) => i && (f.type === 'mixed' ? i.type !== 'doc' : i.type === f.type)); },
   suspend() { clearTimeout(this.timer); this.sig = ''; if (this.stage) $$('video', this.stage).forEach((v) => v.pause()); },
@@ -585,12 +585,12 @@ const Hero = {
     this.build(f, isActive(f));
   },
   build(f, active) {
-    const el = this.el; el.replaceChildren();
-    el.append(h('div', { class: 'hero-tabs' }, ['fav-img', 'fav-vid', 'fav-fold'].map((id) => {
+    const el = this.box; el.replaceChildren();
+    this.bar.replaceChildren(...['fav-img', 'fav-vid', 'fav-fold'].map((id) => {
       const ff = folderOf(id), act = isActive(ff);
       return h('button', { class: 'hero-tab' + (this.tab === id ? ' on' : '') + (act ? '' : ' off'), onClick: () => { this.tab = id; this.manual = true; this.refresh(true); } },
         icon(id === 'fav-img' ? 'image' : id === 'fav-vid' ? 'video' : 'folder', 15), ff.name, h('i', { class: 'dot' + (act ? ' live' : '') }));
-    }), h('button', { class: 'hero-tab', onClick: openHeroSettings }, icon('gear', 15), 'إعدادات العرض')));
+    }), h('button', { class: 'hero-tab', onClick: openHeroSettings }, icon('gear', 15), 'إعدادات العرض'));
     this.stage = h('div', { class: 'stage' });
     el.append(this.stage);
     if (!this.list.length) {
@@ -663,18 +663,25 @@ function viewLibrary(root) {
     btn('رفع من الجهاز', { ic: 'upload', onClick: async () => { const f = await pickDeviceFiles(); if (f === null) fileIn.click(); else if (f.length) addFiles(f); } }), fileIn));
 
   const grid = h('div', { class: 'grid' });
-  const chips = h('div', { class: 'chips' });
+  const tagDD = h('div', { class: 'dd' });
   const renderChips = () => {
-    chips.replaceChildren(
-      h('button', { class: 'chip' + (S.fCat === 'all' ? ' on' : ''), onClick: () => { S.fCat = 'all'; renderChips(); renderGrid(); } }, 'كل الوسوم'),
-      ...S.cats.map((c) => h('button', { class: 'chip' + (S.fCat === c.id ? ' on' : ''), onClick: () => { S.fCat = c.id; renderChips(); renderGrid(); } }, c.name)),
-      h('button', { class: 'chip', title: 'إدارة الوسوم الذكية', onClick: openCatManager }, '+ وسم'));
+    const cur = S.fCat === 'all' ? null : S.cats.find((c) => c.id === S.fCat);
+    const cnt = (id) => S.items.filter((i) => i.cats.includes(id)).length;
+    const pick = (id) => { S.fCat = id; tagDD.classList.remove('open'); renderChips(); renderGrid(); };
+    const row = (id, label, n) => h('button', { class: 'dd-item' + (S.fCat === id ? ' on' : ''), onClick: () => pick(id) }, h('span', {}, label), h('em', {}, String(n)));
+    const panel = h('div', { class: 'dd-panel' },
+      row('all', 'كل الوسوم', S.items.length), ...S.cats.map((c) => row(c.id, c.name, cnt(c.id))),
+      h('button', { class: 'dd-item add', onClick: () => { tagDD.classList.remove('open'); openCatManager(); } }, h('span', {}, '＋ إدارة الوسوم الذكية')));
+    const tbtn = h('button', { class: 'btn dd-btn' + (cur ? ' active' : ''), title: 'تصفية بالوسوم', 'aria-haspopup': 'true', onClick: (e) => { e.stopPropagation(); tagDD.classList.toggle('open'); } },
+      icon('tag', 16), h('span', {}, cur ? 'الوسم: ' + cur.name : 'كل الوسوم'), h('i', { class: 'dd-caret' }, '▾'));
+    tagDD.replaceChildren(tbtn, panel);
   };
+  if (!window.__ddBound) { window.__ddBound = true; document.addEventListener('click', (e) => { $$('.dd.open').forEach((d) => { if (!d.contains(e.target)) d.classList.remove('open'); }); }); document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $$('.dd.open').forEach((d) => d.classList.remove('open')); }); }
   const typeSeg = h('div', { class: 'seg', style: { margin: 0 } }, [['all', 'الكل'], ['image', 'صور'], ['video', 'فيديو'], ['doc', 'مستندات']].map(([v, l]) =>
     h('button', { class: S.fType === v ? 'on' : '', onClick: (e) => { S.fType = v; $$('button', typeSeg).forEach((b) => b.classList.remove('on')); e.currentTarget.classList.add('on'); renderGrid(); } }, l)));
   const search = h('input', { class: 'search', type: 'text', placeholder: 'ابحث بالاسم أو التصنيف أو الموضوع…', value: S.q, onInput: () => { S.q = search.value; renderGrid(); } });
   const placeSel = sel(placeOptions(), S.fPlace, (v) => { S.fPlace = v; renderGrid(); });
-  root.append(h('div', { class: 'filters' }, search, typeSeg, placeSel), h('div', { class: 'filters' }, chips));
+  root.append(h('div', { class: 'filters' }, search, tagDD, typeSeg, placeSel));
   renderChips();
   root.append(grid);
 
@@ -687,6 +694,7 @@ function viewLibrary(root) {
   }
   renderGrid();
 }
+const baseName = (n) => { const e = extOf(n); return e && n.length > e.length + 1 ? n.slice(0, -(e.length + 1)) : n; };
 function card(it) {
   const favBtn = it.type === 'doc' ? null : h('button', { class: 'icon-btn' + (it.fav ? ' on' : ''), title: it.fav ? 'إزالة النجمة (يُحذف من لوحة العرض)' : 'نجمة: يُعرض في لوحة العرض من مكانه الأصلي', 'aria-label': 'نجمة',
     onClick: async () => { it.fav = !it.fav; await DB.put('items', it); toast(it.fav ? 'أُضيف إلى لوحة العرض ⭐' : 'أُزيل من لوحة العرض', 'ok', 1800); render(); } }, icon('star', 16));
@@ -699,9 +707,14 @@ function card(it) {
       h('img', { src: it.thumb, alt: it.name, loading: 'lazy' }),
       h('span', { class: 'badge' }, icon(TYPE_ICON[it.type], 13), it.type === 'doc' ? (ext || 'مستند') : TYPE_LABEL[it.type]),
       it.type === 'video' ? [h('span', { class: 'badge dur' }, fmtDur(it.dur)), h('div', { class: 'playmark' }, h('span', {}, icon('play', 20)))] : null),
-    h('div', { class: 'cbody' }, h('div', { class: 'cname', title: it.name, dir: 'auto' }, it.name),
-      h('div', { class: 'cmeta' }, it.type === 'doc' ? `${ext || 'DOC'} • ${fmtBytes(it.size)}` : `${it.w}×${it.h} • ${fmtBytes(it.size)}`),
-      h('div', { class: 'cmeta', title: 'مكان الحفظ' }, '📂 ' + placeText(it)), catsEl),
+    h('div', { class: 'cbody' },
+      h('div', { class: 'cname', title: it.name, dir: 'auto' }, baseName(it.name)),
+      h('div', { class: 'cinfo' },
+        ext ? h('span', { class: 'ci ext' }, ext) : null,
+        it.type !== 'doc' && it.w ? h('span', { class: 'ci' }, `${it.w}×${it.h}`) : null,
+        h('span', { class: 'ci' }, fmtBytes(it.size))),
+      h('div', { class: 'cplace', title: 'مكان الحفظ: ' + placeText(it) }, icon('folder', 14), h('span', { dir: 'auto' }, placeText(it))),
+      catsEl),
     h('div', { class: 'actions' }, favBtn,
       ibtn('folder', 'نقل إلى تصنيف وموضوع آخر', () => openItemPlace(it)),
       it.type !== 'doc' ? ibtn('edit', 'تحرير في الاستوديو', () => openStudio(it)) : null,
@@ -829,7 +842,30 @@ function scheduleEditor(s) {
   return box;
 }
 /* ---------------- واجهة: جدول التعلّم (يومي وأسبوعي + مشغّل) ---------------- */
-const tasksFor = (d) => S.tasks.filter((t) => t.days.includes(d.getDay())).sort((a, b) => (a.time || '99').localeCompare(b.time || '99'));
+/** هل تظهر المهمة في هذا اليوم؟ مهمة بتاريخ محدد تظهر في ذلك اليوم فقط ما لم يُفعَّل التكرار */
+function occursOn(t, d) {
+  if (!t.date) return (t.days || []).includes(d.getDay()); // مهام قديمة: أسبوعية
+  const k = dayKey(d);
+  if (k < t.date || (t.until && k > t.until)) return false;
+  const rep = t.repeat || 'none', st = parseKey(t.date);
+  if (rep === 'none') return k === t.date;
+  if (rep === 'daily') return true;
+  if (rep === 'weekly') return (t.days && t.days.length ? t.days : [st.getDay()]).includes(d.getDay());
+  if (rep === 'monthly') { const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); return d.getDate() === Math.min(st.getDate(), last); }
+  return false;
+}
+const parseKey = (k) => { const [y, m, d] = String(k).split('-').map(Number); return new Date(y, (m || 1) - 1, d || 1); };
+const REPEATS = [['none', 'بدون تكرار'], ['daily', 'يومياً'], ['weekly', 'أسبوعياً'], ['monthly', 'شهرياً']];
+function repeatText(t) {
+  if (!t.date) return 'أسبوعياً: ' + WEEK_ORDER.filter((d) => (t.days || []).includes(d)).map((d) => DAYS[d]).join('، ');
+  const r = t.repeat || 'none';
+  const end = t.until ? ` — حتى: ${t.until}` : '';
+  if (r === 'none') return 'مرة واحدة: ' + t.date;
+  if (r === 'daily') return 'يومياً، ابتداءً من: ' + t.date + end;
+  if (r === 'weekly') return 'أسبوعياً: ' + WEEK_ORDER.filter((d) => (t.days && t.days.length ? t.days : [parseKey(t.date).getDay()]).includes(d)).map((d) => DAYS[d]).join('، ') + end;
+  return 'شهرياً، يوم: ' + parseKey(t.date).getDate() + end;
+}
+const tasksFor = (d) => S.tasks.filter((t) => occursOn(t, d)).sort((a, b) => (a.time || '99').localeCompare(b.time || '99'));
 const getProg = (k, id) => (S.progress[k] && S.progress[k][id]) || { seconds: 0, done: false };
 function setProg(k, id, patch) {
   S.progress[k] = S.progress[k] || {};
@@ -837,8 +873,8 @@ function setProg(k, id, patch) {
   save('progress');
 }
 const dayPct = (d) => { const t = tasksFor(d); if (!t.length) return null; const k = dayKey(d); return Math.round(t.filter((x) => getProg(k, x.id).done).length / t.length * 100); };
-function weekDates() {
-  const t = new Date(); const start = new Date(t.getFullYear(), t.getMonth(), t.getDate() - ((t.getDay() + 1) % 7));
+function weekDates(ref) {
+  const t = ref || new Date(); const start = new Date(t.getFullYear(), t.getMonth(), t.getDate() - ((t.getDay() + 1) % 7));
   return Array.from({ length: 7 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
 }
 function streak() {
@@ -854,26 +890,34 @@ function streak() {
 }
 function ring(p) { const r = h('div', { class: 'ring' }, h('i', {}, p === null ? '—' : p + '%')); r.style.setProperty('--p', p || 0); return r; }
 function viewSchedule(root) {
-  const today = new Date(), tk = dayKey(today), week = weekDates();
-  const wAll = week.flatMap((d) => tasksFor(d).map((t) => getProg(dayKey(d), t.id).done));
+  const today = new Date(), tk = dayKey(today), ref = S.schedRef, week = weekDates(ref), curWeek = weekDates();
+  const wAll = curWeek.flatMap((d) => tasksFor(d).map((t) => getProg(dayKey(d), t.id).done));
   const wp = wAll.length ? Math.round(wAll.filter(Boolean).length / wAll.length * 100) : null;
-  root.append(h('div', { class: 'page-h' }, h('div', {}, h('h2', {}, 'جدول التعلّم'), h('p', { class: 'mut', style: { margin: '4px 0 0' } }, 'خطّط لمشاهدة محتوى مكتبتك يومياً أو أسبوعياً، وتتبّع إنجازك عبر المشغّل المدمج.')),
-    h('div', { class: 'row' }, h('div', { class: 'seg', style: { margin: 0 } }, [['day', 'اليوم'], ['week', 'الأسبوع']].map(([m, l]) => h('button', { class: S.schedMode === m ? 'on' : '', onClick: () => { S.schedMode = m; render(); } }, l))),
+  const step = (n) => { const d = new Date(S.schedRef); d.setDate(d.getDate() + n * (S.schedMode === 'week' ? 7 : 1)); S.schedRef = d; render(); };
+  const fmt = (d, o) => d.toLocaleDateString(LOCALE, o);
+  const label = S.schedMode === 'day' ? fmt(ref, { weekday: 'long', day: 'numeric', month: 'long' }) : fmt(week[0], { day: 'numeric', month: 'short' }) + ' – ' + fmt(week[6], { day: 'numeric', month: 'short' });
+  root.append(h('div', { class: 'page-h' }, h('div', {}, h('h2', {}, 'جدول التعلّم'), h('p', { class: 'mut', style: { margin: '4px 0 0' } }, 'كل مهمة تظهر في يومها المحدد فقط، ويمكنك تفعيل التكرار (يومي/أسبوعي/شهري) عند الحاجة.')),
+    h('div', { class: 'row' }, h('div', { class: 'seg', style: { margin: 0 } }, [['day', 'يوم واحد'], ['week', 'أسبوع كامل']].map(([m, l]) => h('button', { class: S.schedMode === m ? 'on' : '', onClick: () => { S.schedMode = m; render(); } }, l))),
       btn('مهمة جديدة', { cls: 'primary', ic: 'plus', onClick: () => openTaskEditor() }))));
   root.append(h('div', { class: 'stats' },
     h('div', { class: 'stat' }, ring(dayPct(today)), h('div', {}, h('b', {}, 'اليوم'), h('span', { class: 'mut' }, 'نسبة الإنجاز'))),
     h('div', { class: 'stat' }, ring(wp), h('div', {}, h('b', {}, 'الأسبوع'), h('span', { class: 'mut' }, 'نسبة الإنجاز'))),
     h('div', { class: 'stat' }, h('div', { class: 'ring', style: { background: 'rgba(251,191,36,.2)' } }, h('i', {}, '🔥')), h('div', {}, h('b', {}, streak() + ' يوم'), h('span', { class: 'mut' }, 'أيام متتالية مكتملة')))));
   if (!S.items.length) { root.append(empty('لا توجد عناصر', 'أضف صوراً أو فيديوهات إلى الأرشيف أولاً ثم أنشئ مهام تعلّم منها.')); return; }
-  if (!S.tasks.length) root.append(empty('لا توجد مهام بعد', 'اضغط «مهمة جديدة»، اختر عنصراً من مكتبتك وحدّد الأيام والمدة المستهدفة.'));
+  root.append(h('div', { class: 'datenav' },
+    h('button', { class: 'icon-btn', title: 'السابق', onClick: () => step(-1) }, document.dir === 'rtl' ? '›' : '‹'),
+    h('b', {}, label),
+    h('button', { class: 'icon-btn', title: 'التالي', onClick: () => step(1) }, document.dir === 'rtl' ? '‹' : '›'),
+    dayKey(ref) !== tk || (S.schedMode === 'week' && dayKey(week[0]) !== dayKey(curWeek[0])) ? btn('اليوم', { cls: 'sm', onClick: () => { S.schedRef = new Date(); render(); } }) : null));
+  if (!S.tasks.length) root.append(empty('لا توجد مهام بعد', 'اضغط «مهمة جديدة»، اختر عنصراً من مكتبتك وحدّد اليوم والمدة المستهدفة.'));
   if (S.schedMode === 'day') {
-    const list = tasksFor(today);
-    if (S.tasks.length && !list.length) root.append(empty('لا مهام لليوم', DAYS[today.getDay()] + ' — استمتع بيوم راحة أو أضف مهمة جديدة.'));
-    root.append(h('div', { class: 'tasks' }, list.map((t) => taskRow(t, tk))));
+    const list = tasksFor(ref), rk = dayKey(ref);
+    if (S.tasks.length && !list.length) root.append(empty('لا مهام في هذا اليوم', 'أضف مهمة جديدة أو اعرض «أسبوع كامل».'));
+    root.append(h('div', { class: 'tasks' }, list.map((t) => taskRow(t, rk))));
   } else {
     root.append(h('div', { class: 'week' }, week.map((d) => {
       const k = dayKey(d), p = dayPct(d), isT = k === tk;
-      return h('div', { class: 'wcol' + (isT ? ' today' : '') }, h('h4', {}, h('span', {}, DAYS[d.getDay()]), h('span', { class: 'mut' }, p === null ? '' : p + '%')),
+      return h('div', { class: 'wcol' + (isT ? ' today' : '') }, h('h4', {}, h('span', {}, h('span', {}, DAYS[d.getDay()]), ' ' + d.getDate()), h('span', { class: 'mut' }, p === null ? '' : p + '%')),
         tasksFor(d).map((t) => {
           const it = S.items.find((i) => i.id === t.itemId); const done = getProg(k, t.id).done;
           return h('div', { class: 'wt' + (done ? ' done' : ''), title: 'تشغيل', onClick: () => openPlayer(t, k) }, icon(it && it.type === 'video' ? 'video' : 'image', 14), h('span', {}, (t.time ? t.time + ' ' : '') + (it ? it.name : '؟')));
@@ -887,6 +931,7 @@ function taskRow(t, k) {
   const row = h('div', { class: 'task' + (p.done ? ' done' : '') },
     h('img', { src: it.thumb, alt: '' }),
     h('div', { class: 'tm' }, h('div', { class: 'tn' }, it.name), h('div', { class: 'mut', style: { fontSize: '12.5px' } }, `${t.time ? '🕒 ' + t.time + ' • ' : ''}الهدف ${t.goal} د • ${Math.floor(p.seconds / 60)} د مُنجزة${t.note ? ' • ' + t.note : ''}`),
+      h('div', { class: 'mut rep', style: { fontSize: '12px' } }, '🔁 ', h('span', {}, repeatText(t))),
       h('div', { class: 'bar' }, h('i', { style: { width: Math.round(pct * 100) + '%' } }))),
     ibtn('play', 'تشغيل', () => openPlayer(t, k)),
     h('button', { class: 'icon-btn' + (p.done ? ' on' : ''), title: 'تم الإنجاز', onClick: () => { setProg(k, t.id, { done: !p.done }); render(); } }, icon('check', 17)),
@@ -895,24 +940,47 @@ function taskRow(t, k) {
   return row;
 }
 function openTaskEditor(task) {
-  const t = task ? { ...task, days: [...task.days] } : { id: 'tk_' + uid(), itemId: mediaItems()[0] && mediaItems()[0].id, days: [0, 1, 2, 3, 4, 5, 6], time: '', goal: 5, note: '' };
   if (!S.items.length) { toast('أضف عناصر إلى الأرشيف أولاً', 'warn'); return; }
+  const base = task ? { ...task, days: [...(task.days || [])] } : { id: 'tk_' + uid(), itemId: mediaItems()[0] && mediaItems()[0].id, days: [], time: '', goal: 5, note: '' };
+  const t = base;
+  if (!t.date) { // مهمة جديدة أو قديمة (أسبوعية) ◂ نحوّلها إلى النموذج الجديد
+    t.repeat = task ? 'weekly' : 'none';
+    t.date = dayKey(task ? new Date() : S.schedRef);
+  }
+  t.repeat = t.repeat || 'none';
   const itemSel = sel(mediaItems().map((i) => [i.id, (i.type === 'video' ? '🎬 ' : '🖼 ') + i.name]), t.itemId, (v) => { t.itemId = v; const it = S.items.find((i) => i.id === v); if (it && it.type === 'video' && it.dur && !task) { t.goal = Math.max(1, Math.round(it.dur / 60)); goal.value = t.goal; } });
   const goal = h('input', { type: 'number', min: 1, max: 600, value: t.goal, onInput: () => { t.goal = clamp(+goal.value || 1, 1, 600); } });
   const time = h('input', { type: 'time', value: t.time, onChange: () => { t.time = time.value; } });
   const note = h('input', { type: 'text', value: t.note, placeholder: 'ملاحظة (اختياري)', onInput: () => { t.note = note.value.slice(0, 80); } });
-  const dayBox = h('div', { class: 'chips' });
-  const drawDays = () => dayBox.replaceChildren(...WEEK_ORDER.map((d) => h('button', { class: 'chip' + (t.days.includes(d) ? ' on' : ''), onClick: () => { t.days = t.days.includes(d) ? t.days.filter((x) => x !== d) : [...t.days, d]; drawDays(); } }, DAYS[d])));
-  drawDays();
+  const date = h('input', { type: 'date', value: t.date, onChange: () => { if (date.value) { t.date = date.value; if (t.repeat === 'weekly' && !t.days.length) drawRep(); } } });
+  const until = h('input', { type: 'date', value: t.until || '', onChange: () => { t.until = until.value || ''; } });
+  const repBox = h('div', {});
+  const drawRep = () => {
+    const seg = h('div', { class: 'seg', style: { margin: '0 0 8px' } }, REPEATS.map(([v, l]) => h('button', { class: t.repeat === v ? 'on' : '', onClick: () => { t.repeat = v; drawRep(); } }, l)));
+    const parts = [seg];
+    if (t.repeat === 'weekly') {
+      const cur = t.days.length ? t.days : [parseKey(t.date).getDay()];
+      parts.push(h('div', { class: 'chips' }, WEEK_ORDER.map((d) => h('button', { class: 'chip' + (cur.includes(d) ? ' on' : ''), onClick: () => { const c = t.days.length ? t.days : [parseKey(t.date).getDay()]; t.days = c.includes(d) ? c.filter((x) => x !== d) : [...c, d]; drawRep(); } }, DAYS[d]))));
+    }
+    if (t.repeat !== 'none') parts.push(h('div', { class: 'field', style: { marginTop: '8px' } }, h('span', {}, 'ينتهي التكرار في (اختياري)'), until));
+    parts.push(h('p', { class: 'mut', style: { fontSize: '12.5px', margin: '6px 0 0' } }, t.repeat === 'none' ? 'تظهر المهمة في التاريخ المحدد فقط.' : 'تظهر المهمة في التاريخ المحدد وما بعده حسب التكرار.'));
+    repBox.replaceChildren(...parts);
+  };
+  drawRep();
   const m = modal(task ? 'تعديل المهمة' : 'مهمة تعلّم جديدة', h('div', {},
     h('div', { class: 'field' }, h('span', {}, 'العنصر'), itemSel),
-    h('div', { class: 'field' }, h('span', {}, 'أيام التكرار الأسبوعي'), dayBox),
+    h('div', { class: 'field' }, h('span', {}, 'التاريخ'), date),
+    h('div', { class: 'field' }, h('span', {}, 'التكرار'), repBox),
     h('div', { class: 'row' }, h('div', { class: 'field' }, h('span', {}, 'الوقت (اختياري)'), time), h('div', { class: 'field' }, h('span', {}, 'المدة المستهدفة (دقائق)'), goal)),
     h('div', { class: 'field' }, h('span', {}, 'ملاحظة'), note),
     btn('حفظ', { cls: 'primary', onClick: async () => {
-      if (!t.days.length) { toast('اختر يوماً واحداً على الأقل', 'warn'); return; }
+      if (!t.date) { toast('اختر التاريخ', 'warn'); return; }
+      if (t.until && t.until < t.date) { toast('تاريخ نهاية التكرار قبل تاريخ البدء', 'warn'); return; }
+      if (t.repeat !== 'weekly') t.days = []; else if (!t.days.length) t.days = [parseKey(t.date).getDay()];
+      if (t.repeat === 'none') t.until = '';
       const i = S.tasks.findIndex((x) => x.id === t.id);
       if (i >= 0) S.tasks[i] = t; else S.tasks.push(t);
+      S.schedRef = parseKey(t.date);
       await save('tasks'); m.close(); render();
     } })));
 }

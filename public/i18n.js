@@ -42,6 +42,7 @@ document.documentElement.lang = LANG; document.documentElement.dir = LANG_INFO.d
     if (out === undefined && core.includes(' • ')) out = core.split(' • ').map(tr).join(' • ');
     if (out === undefined && core.includes(' ◂ ')) out = core.split(' ◂ ').map(tr).join(' ▸ ');
     if (out === undefined) { const p = prefixes.find((k) => core.startsWith(k)); if (p) out = exact.get(p) + ' ' + tr(core.slice(p.length).trim()); }
+    if (out === undefined && core.includes('، ')) out = core.split('، ').map(tr).join(', ');
     if (out === undefined) out = core.replace(/،/g, ',').replace(/؟/g, '?').replace(/؛/g, ';');
     out = m[1] + out + m[3];
     if (cache.size > 4000) cache.clear();
