@@ -423,3 +423,4 @@ html[dir=ltr] #toasts{left:auto;right:18px}
 .datenav{display:flex;align-items:center;justify-content:center;gap:12px;margin:0 0 14px}
 .datenav b{min-width:170px;text-align:center}
 .task .rep{margin-top:2px}
+.vctl time{direction:ltr;unicode-bidi:isolate}

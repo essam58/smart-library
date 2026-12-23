@@ -140,6 +140,103 @@ const FX = {
     }
     return a;
   },
+  /** مكوّنات متصلة (4 اتجاهات) للقيمة val: يعيد {id, sizes} */
+  comps(a, w, h, val) {
+    const n = w * h, id = new Int32Array(n).fill(-1), q = new Int32Array(n), sizes = [];
+    for (let s = 0; s < n; s++) {
+      if (a[s] !== val || id[s] >= 0) continue;
+      const c = sizes.length; let qh = 0, qt = 0; q[qt++] = s; id[s] = c;
+      while (qh < qt) {
+        const i = q[qh++], x = i % w;
+        if (x > 0 && a[i - 1] === val && id[i - 1] < 0) { id[i - 1] = c; q[qt++] = i - 1; }
+        if (x < w - 1 && a[i + 1] === val && id[i + 1] < 0) { id[i + 1] = c; q[qt++] = i + 1; }
+        if (i >= w && a[i - w] === val && id[i - w] < 0) { id[i - w] = c; q[qt++] = i - w; }
+        if (i < n - w && a[i + w] === val && id[i + w] < 0) { id[i + w] = c; q[qt++] = i + w; }
+      }
+      sizes.push(qt);
+    }
+    return { id, sizes };
+  },
+  /** فصل الشيء داخل مربع يرسمه المستخدم (يشبه GrabCut المبسّط): نموذج لوني للمقدّمة من وسط المربع
+   *  ونموذج للخلفية من خارجه، تكرار وتحسين، ثم إبقاء الجسم الأكبر وسدّ الثقوب. يعمل مع خلفيات غير متجانسة.
+   *  rect مُطبَّع (0..1) على بكسلات id. يعيد {ok, mask (1 = خلفية), pct} */
+  rectMask(id, rect, o = {}) {
+    const { width: W, height: H, data } = id;
+    const k = Math.min(1, 640 / Math.max(W, H)), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k));
+    const rgb = new Uint8Array(w * h * 3), live = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const sx = Math.min(W - 1, Math.floor((x + 0.5) / w * W)), sy = Math.min(H - 1, Math.floor((y + 0.5) / h * H)), so = (sy * W + sx) * 4, i = y * w + x;
+      rgb[i * 3] = data[so]; rgb[i * 3 + 1] = data[so + 1]; rgb[i * 3 + 2] = data[so + 2]; live[i] = data[so + 3] > 8 ? 1 : 0;
+    }
+    const x0 = clamp(Math.floor(rect.x * w), 0, w - 1), y0 = clamp(Math.floor(rect.y * h), 0, h - 1);
+    const x1 = clamp(Math.ceil((rect.x + rect.w) * w), x0 + 1, w), y1 = clamp(Math.ceil((rect.y + rect.h) * h), y0 + 1, h);
+    if (x1 - x0 < 6 || y1 - y0 < 6) return { ok: false, msg: 'المربع صغير جداً. ارسم مربعاً يحيط بالشيء المراد إبقاؤه.' };
+    if (x1 - x0 >= w - 1 && y1 - y0 >= h - 1) return { ok: false, msg: 'المربع يغطي الصورة كلها. اتركْ هامشاً حول الشيء ليتعرّف على الخلفية.' };
+    const n = w * h, inR = new Uint8Array(n), core = new Uint8Array(n);
+    const cx0 = x0 + Math.floor((x1 - x0) * 0.3), cx1 = x1 - Math.floor((x1 - x0) * 0.3), cy0 = y0 + Math.floor((y1 - y0) * 0.3), cy1 = y1 - Math.floor((y1 - y0) * 0.3);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x; if (x >= x0 && x < x1 && y >= y0 && y < y1) inR[i] = 1;
+      if (x >= cx0 && x < cx1 && y >= cy0 && y < cy1 && live[i]) core[i] = 1;
+    }
+    const bin = (i) => ((rgb[i * 3] >> 4) << 8) | ((rgb[i * 3 + 1] >> 4) << 4) | (rgb[i * 3 + 2] >> 4);
+    const bins = new Uint16Array(n); for (let i = 0; i < n; i++) bins[i] = bin(i);
+    let fg = new Uint8Array(n); for (let i = 0; i < n; i++) fg[i] = core[i];
+    const E = 0.5, B = 4096, bias = o.bias || 0;
+    for (let it = 0; it < 6; it++) {
+      const hf = new Float32Array(B), hb = new Float32Array(B); let nf = 0, nb = 0;
+      for (let i = 0; i < n; i++) {
+        if (core[i] || (inR[i] && fg[i] && it > 0)) { hf[bins[i]]++; nf++; }
+        if (!inR[i] || !live[i] || (inR[i] && !fg[i] && it > 0)) { hb[bins[i]]++; nb++; }
+      }
+      const lf = Math.log(nf + E * B), lb = Math.log(nb + E * B), nx = new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        if (!inR[i] || !live[i]) continue;
+        if (core[i]) { nx[i] = 1; continue; }
+        const b = bins[i]; nx[i] = (Math.log(hf[b] + E) - lf) - (Math.log(hb[b] + E) - lb) > bias ? 1 : 0;
+      }
+      // تنعيم مكاني (يقابل حدّ التجانس في GrabCut): أغلبية 3×3 مرتين
+      for (let pass = 0; pass < 2; pass++) {
+        const t = new Uint8Array(n);
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+          const i = y * w + x; if (!live[i]) continue;
+          let c = 0, m = 0;
+          for (let j = -1; j <= 1; j++) for (let l = -1; l <= 1; l++) { const xx = x + l, yy = y + j; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue; m++; c += nx[yy * w + xx]; }
+          t[i] = c * 2 > m ? 1 : 0; if (core[i]) t[i] = 1;
+        }
+        nx.set(t);
+      }
+      fg = nx;
+    }
+    // الجسم الأكبر (+ الأجزاء الكبيرة) وسدّ الثقوب الصغيرة
+    const cf = FX.comps(fg, w, h, 1); if (!cf.sizes.length) return { ok: false, msg: 'لم أستطع تحديد الشيء. جرّب مربعاً أضيق حول الشيء.' };
+    const big = Math.max(...cf.sizes); const keep = cf.sizes.map((s) => s >= big * 0.12);
+    for (let i = 0; i < n; i++) if (fg[i] && !keep[cf.id[i]]) fg[i] = 0;
+    const cb = FX.comps(fg, w, h, 0), hole = (x1 - x0) * (y1 - y0) * 0.01;
+    const touches = new Uint8Array(cb.sizes.length);
+    for (let i = 0; i < n; i++) if (!fg[i] && (!inR[i] || !live[i]) && cb.id[i] >= 0) touches[cb.id[i]] = 1;
+    for (let i = 0; i < n; i++) if (!fg[i] && cb.id[i] >= 0 && !touches[cb.id[i]] && cb.sizes[cb.id[i]] < hole) fg[i] = 1;
+    let area = 0; for (let i = 0; i < n; i++) area += fg[i];
+    if (area < (x1 - x0) * (y1 - y0) * 0.02) return { ok: false, msg: 'لم أجد الشيء داخل المربع. اجعل المربع يحيط به جيداً.' };
+    // تكبير ناعم إلى الدقة الكاملة
+    const fl = new Float32Array(n);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let c = 0, m = 0; for (let j = -1; j <= 1; j++) for (let l = -1; l <= 1; l++) { const xx = x + l, yy = y + j; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue; m++; c += fg[yy * w + xx]; }
+      fl[y * w + x] = c / m;
+    }
+    const mask = new Uint8Array(W * H), rx0 = rect.x * W, ry0 = rect.y * H, rx1 = (rect.x + rect.w) * W, ry1 = (rect.y + rect.h) * H;
+    let cnt = 0;
+    for (let y = 0; y < H; y++) {
+      const fy = clamp((y + 0.5) * h / H - 0.5, 0, h - 1), yA = Math.floor(fy), yB = Math.min(h - 1, yA + 1), ty = fy - yA;
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        if (x < rx0 || x >= rx1 || y < ry0 || y >= ry1) { mask[i] = 1; cnt++; continue; }
+        const fx = clamp((x + 0.5) * w / W - 0.5, 0, w - 1), xA = Math.floor(fx), xB = Math.min(w - 1, xA + 1), tx = fx - xA;
+        const v = (fl[yA * w + xA] * (1 - tx) + fl[yA * w + xB] * tx) * (1 - ty) + (fl[yB * w + xA] * (1 - tx) + fl[yB * w + xB] * tx) * ty;
+        if (v < 0.5) { mask[i] = 1; cnt++; }
+      }
+    }
+    return { ok: true, mask, pct: cnt / mask.length };
+  },
   /** يطبّق قناع الخلفية على ألفا الصورة (يبقي الشفافية السابقة) */
   applyMask(id, mask, o = {}) {
     const { width: w, height: h, data: d } = id;
