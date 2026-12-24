@@ -80,9 +80,10 @@ class Session {
     this.rot = 0; this.fx = false; this.fy = false; this.angle = 0; this.f = { ...DEF_F };
     this.texts = []; this.regions = []; this.strokes = []; this.stickers = []; this.draft = null; this.sel = -1; this.ssel = -1; this.dirty = true;
     this.fxo = { warm: 0, vig: 0, sharp: 0 }; this.frame = { w: 0, color: '#ffffff' };
-    this.bg = { mode: 'black', color: '#ffffff' }; this.bgImg = null; this.bgUrl = null;
+    this.bg = { mode: 'black', color: '#ffffff', color2: '#7c6cff', shadow: 0 }; this.bgImg = null; this.bgUrl = null;
     this.work = null; this.orig = null; this.alpha = false; this.hist = []; this.crop = null; this.cursor = null;
-    this.trim = null; this.audio = null; this.prev = null;
+    this.trim = null; this.audio = null; this.prev = null; this.cmp = false; this.logos = new Map();
+    this.vo = { speed: 1, fadeIn: 0, fadeOut: 0, muteOrig: false };
   }
   async load() {
     if (this.kind === 'image') {
@@ -213,6 +214,7 @@ class Session {
     ctx.clearRect(0, 0, W, H);
     if (tp) { if (ui) { ctx.fillStyle = checkerPattern(ctx); ctx.fillRect(0, 0, W, H); } }
     else if (this.bg.mode === 'color') { ctx.fillStyle = this.bg.color; ctx.fillRect(0, 0, W, H); }
+    else if (this.bg.mode === 'gradient') { const g = ctx.createLinearGradient(0, 0, W * 0.4, H); g.addColorStop(0, this.bg.color); g.addColorStop(1, this.bg.color2); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
     else {
       ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
       if (this.bg.mode === 'image' && this.bgImg) {
@@ -228,11 +230,13 @@ class Session {
       ctx.save(); ctx.filter = `${this.filterStr()} blur(${Math.max(W, H) * 0.02 / sc}px)`;
       ctx.scale(1.12, 1.12); try { ctx.drawImage(this.orig, -this.iw / 2, -this.ih / 2, this.iw, this.ih); } catch { /* */ } ctx.restore();
     }
-    if (HAS_FILTER) ctx.filter = this.filterStr();
-    try { ctx.drawImage(this.src, -this.iw / 2, -this.ih / 2, this.iw, this.ih); } catch { /* الإطار غير جاهز بعد */ }
+    if (HAS_FILTER && !this.cmp) ctx.filter = this.filterStr();
+    if (this.bg.shadow > 0 && this.alpha && !this.cmp) { ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = Math.max(W, H) * 0.035 * this.bg.shadow / 100; ctx.shadowOffsetY = Math.max(W, H) * 0.012 * this.bg.shadow / 100; }
+    try { ctx.drawImage(this.cmp && this.orig ? this.orig : this.src, -this.iw / 2, -this.ih / 2, this.iw, this.ih); } catch { /* الإطار غير جاهز بعد */ }
     ctx.restore();
     ctx.filter = HAS_FILTER ? 'none' : ctx.filter;
-    const fo = this.fxo;
+    const fo = this.cmp ? { warm: 0, vig: 0, sharp: 0 } : this.fxo;
+    if (this.cmp) { ctx.restore(); return; }
     if (fo.warm) { ctx.save(); ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = fo.warm > 0 ? `rgba(255,150,40,${fo.warm / 100 * 0.3})` : `rgba(50,140,255,${-fo.warm / 100 * 0.3})`; ctx.fillRect(0, 0, W, H); ctx.restore(); }
     if (fo.vig) {
       ctx.save(); ctx.globalCompositeOperation = 'source-atop';
@@ -279,7 +283,14 @@ class Session {
     this.stickers.forEach((s, i) => {
       const S = s.size * H;
       ctx.save(); ctx.translate(s.x * W, s.y * H); ctx.rotate(s.rot * Math.PI / 180);
-      if (s.kind === 'emoji') {
+      if (s.kind === 'logo') {
+        const im = this.logos.get(s.logoId);
+        if (im) {
+          ctx.globalAlpha = s.alpha == null ? 1 : s.alpha; const lw = S * s.aspect, lh = S;
+          if (s.tile) { const sx = lw * 1.9, sy = lh * 2.4, R = Math.ceil(Math.hypot(W, H) / Math.min(sx, sy)); let n = 0; for (let a = -R; a <= R && n < 400; a++) for (let b = -R; b <= R && n < 400; b++, n++) ctx.drawImage(im, a * sx + (b & 1 ? sx / 2 : 0) - lw / 2, b * sy - lh / 2, lw, lh); }
+          else ctx.drawImage(im, -lw / 2, -lh / 2, lw, lh);
+        }
+      } else if (s.kind === 'emoji') {
         ctx.font = `${S * 0.82}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(s.ch, 0, S * 0.04);
       } else {
         ctx.beginPath(); STICKER_PATHS[s.shape](ctx, S, s);
@@ -288,8 +299,9 @@ class Session {
       }
       ctx.restore();
       if (ui && i === this.ssel) {
+        const SW = s.kind === 'logo' && !s.tile ? S * s.aspect : S;
         ctx.save(); ctx.translate(s.x * W, s.y * H); ctx.rotate(s.rot * Math.PI / 180);
-        ctx.setLineDash([5, 4]); ctx.strokeStyle = '#7c6cff'; ctx.lineWidth = 2; ctx.strokeRect(-S / 2 - 3, -S / 2 - 3, S + 6, S + 6); ctx.restore();
+        ctx.setLineDash([5, 4]); ctx.strokeStyle = '#7c6cff'; ctx.lineWidth = 2; ctx.strokeRect(-SW / 2 - 3, -S / 2 - 3, SW + 6, S + 6); ctx.restore();
       }
     });
   }
@@ -297,7 +309,8 @@ class Session {
     for (let i = this.stickers.length - 1; i >= 0; i--) {
       const s = this.stickers[i], S = s.size * H, th = -s.rot * Math.PI / 180, dx = nx * W - s.x * W, dy = ny * H - s.y * H;
       const lx = dx * Math.cos(th) - dy * Math.sin(th), ly = dx * Math.sin(th) + dy * Math.cos(th);
-      if (Math.abs(lx) <= S / 2 + 6 && Math.abs(ly) <= S / 2 + 6) return i;
+      const SW = s.kind === 'logo' ? S * s.aspect : S;
+      if (Math.abs(lx) <= SW / 2 + 6 && Math.abs(ly) <= S / 2 + 6) return i;
     }
     return -1;
   }
@@ -305,7 +318,7 @@ class Session {
   drawTexts(ctx, W, H, ui) {
     this.texts.forEach((t, i) => {
       ctx.save();
-      this.setFont(ctx, t, H); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      this.setFont(ctx, t, H); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; if (t.alpha != null) ctx.globalAlpha = t.alpha;
       const fs = t.size * H, lines = String(t.text).split('\n');
       if (t.shadow) { ctx.shadowColor = 'rgba(0,0,0,.65)'; ctx.shadowBlur = fs * 0.15; ctx.shadowOffsetY = fs * 0.04; }
       lines.forEach((ln, j) => {
@@ -351,24 +364,49 @@ function pickVideoMime() {
 }
 /** يبني مزيج الصوت للتصدير: الصوت المضاف + (اختيارياً) صوت الفيديو الأصلي ◂ مسار واحد جاهز للتسجيل */
 async function buildMix(ses, o) {
-  const A = ses.audio, AC = window.AudioContext || window.webkitAudioContext;
-  const ac = new AC(); try { await ac.resume(); } catch { /* */ }
-  const dest = ac.createMediaStreamDestination(); let node = null;
-  if (o.vtracks && o.vtracks.length && (!A || A.keepOrig !== false)) {
+  const A = ses.audio, V = ses.vo, AC = window.AudioContext || window.webkitAudioContext;
+  const ac = new AC(); try { await Promise.race([ac.resume(), new Promise((r) => setTimeout(r, 1500))]); } catch { /* */ }
+  const dest = ac.createMediaStreamDestination(), master = ac.createGain(); master.connect(dest);
+  const T = o.dur; // مدة الناتج (ثوانٍ)
+  const t0 = ac.currentTime; let node = null;
+  if (V.fadeIn > 0) { master.gain.setValueAtTime(0, t0); master.gain.linearRampToValueAtTime(1, t0 + Math.min(V.fadeIn, T / 2)); }
+  if (V.fadeOut > 0 && T > V.fadeOut) { master.gain.setValueAtTime(1, t0 + T - V.fadeOut); master.gain.linearRampToValueAtTime(0, t0 + T); }
+  if (o.vtracks && o.vtracks.length && !V.muteOrig && (!A || A.keepOrig !== false)) {
     const g = ac.createGain(); g.gain.value = A ? A.origVol : 1;
-    ac.createMediaStreamSource(new MediaStream(o.vtracks)).connect(g); g.connect(dest);
+    ac.createMediaStreamSource(new MediaStream(o.vtracks)).connect(g); g.connect(master);
   }
   return {
     track: dest.stream.getAudioTracks()[0],
     start() {
       if (!A || !A.buf) return;
-      node = ac.createBufferSource(); node.buffer = A.buf; node.loop = !!A.loop;
-      const g = ac.createGain(), t = ac.currentTime; g.gain.setValueAtTime(A.vol, t);
-      if (A.fade && o.dur > 2) { g.gain.setValueAtTime(A.vol, t + o.dur - 1.5); g.gain.linearRampToValueAtTime(0, t + o.dur); }
-      node.connect(g); g.connect(dest); node.start(t);
+      const a = clamp(A.a || 0, 0, A.dur - 0.05), bb = clamp(A.b || A.dur, a + 0.05, A.dur), seg = bb - a, delay = Math.max(0, A.delay || 0);
+      node = ac.createBufferSource(); node.buffer = A.buf;
+      const g = ac.createGain(), t = ac.currentTime + delay, play = Math.max(0.1, T - delay), end = A.loop ? t + play : t + Math.min(seg, play);
+      if (A.loop) { node.loop = true; node.loopStart = a; node.loopEnd = bb; }
+      const fi = Math.min(A.fadeIn || 0, (end - t) / 2), fo = Math.min(A.fadeOut || 0, (end - t) / 2);
+      g.gain.setValueAtTime(fi > 0 ? 0 : A.vol, t); if (fi > 0) g.gain.linearRampToValueAtTime(A.vol, t + fi);
+      if (fo > 0) { g.gain.setValueAtTime(A.vol, end - fo); g.gain.linearRampToValueAtTime(0, end); }
+      node.connect(g); g.connect(master);
+      if (A.loop) { node.start(t, a); node.stop(end); } else node.start(t, a, Math.min(seg, play));
     },
     close() { try { if (node) node.stop(); } catch { /* */ } try { ac.close(); } catch { /* */ } },
   };
+}
+/** صورة موجية (قمم) للمخزن الصوتي */
+function audioPeaks(buf, n) {
+  const ch = buf.getChannelData(0), step = Math.max(1, Math.floor(ch.length / n)), out = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let m = 0; const s0 = i * step, e = Math.min(ch.length, s0 + step); for (let j = s0; j < e; j += Math.max(1, step >> 5)) { const v = Math.abs(ch[j]); if (v > m) m = v; } out[i] = m; }
+  return out;
+}
+/** ترميز WAV 16-بت من AudioBuffer (لفصل الصوت وتنزيله) */
+function wavFromBuffer(buf) {
+  const nc = Math.min(2, buf.numberOfChannels), len = buf.length, sr = buf.sampleRate, ba = nc * 2, ab = new ArrayBuffer(44 + len * ba), v = new DataView(ab);
+  const ws = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  ws(0, 'RIFF'); v.setUint32(4, 36 + len * ba, true); ws(8, 'WAVE'); ws(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, nc, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * ba, true); v.setUint16(32, ba, true); v.setUint16(34, 16, true); ws(36, 'data'); v.setUint32(40, len * ba, true);
+  const chs = []; for (let c = 0; c < nc; c++) chs.push(buf.getChannelData(c));
+  let o = 44; for (let i = 0; i < len; i++) for (let c = 0; c < nc; c++) { const x = clamp(chs[c][i], -1, 1); v.setInt16(o, x < 0 ? x * 0x8000 : x * 0x7fff, true); o += 2; }
+  return new Blob([ab], { type: 'audio/wav' });
 }
 const onceEv = (el, ev) => new Promise((r) => el.addEventListener(ev, r, { once: true }));
 /** يُنتج ملفاً نظيفاً: إعادة ترميز كاملة تُسقط بيانات EXIF والبيانات الوصفية الأصلية */
@@ -413,23 +451,25 @@ async function exportMedia(ses, o) {
   const mime = pickVideoMime();
   const v = ses.src; v.pause();
   const ta = ses.trim ? ses.trim.a : 0, tb = ses.trim ? ses.trim.b : (isFinite(v.duration) ? v.duration : 1e9), span = Math.max(0.1, Math.min(tb, v.duration || tb) - ta);
+  const V = ses.vo, rate = clamp(V.speed || 1, 0.25, 4), outDur = span / rate;
   if (Math.abs(v.currentTime - ta) > 0.01) { v.currentTime = ta; await onceEv(v, 'seeked'); }
   const stream = c.captureStream(30);
   let vtracks = [];
   try { const vs = v.captureStream ? v.captureStream() : v.mozCaptureStream(); vtracks = vs.getAudioTracks(); } catch { /* بدون صوت */ }
   let mix = null;
-  if (ses.audio && ses.audio.buf) { mix = await buildMix(ses, { dur: span, vtracks }); stream.addTrack(mix.track); }
-  else vtracks.forEach((t) => stream.addTrack(t));
+  if ((ses.audio && ses.audio.buf) || V.fadeIn > 0 || V.fadeOut > 0) { mix = await buildMix(ses, { dur: outDur, vtracks }); stream.addTrack(mix.track); }
+  else if (!V.muteOrig) vtracks.forEach((t) => stream.addTrack(t));
   const rec = new MediaRecorder(stream, { mimeType: mime || undefined, videoBitsPerSecond: clamp(W * H * 4, 2e6, 12e6) });
   const chunks = []; rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
   let stop = false;
   const finished = new Promise((res) => { rec.onstop = res; });
   rec.start(500);
-  const wasMuted = v.muted; v.muted = !!(ses.audio && ses.audio.keepOrig === false); v.volume = 1;
+  const wasMuted = v.muted; v.muted = !!(V.muteOrig || (ses.audio && ses.audio.keepOrig === false)); v.volume = 1; v.playbackRate = rate;
   let reachedEnd = null; const endP = new Promise((res) => { reachedEnd = res; });
   const draw = () => {
     if (stop) return;
     ses.draw(ctx, W, H, o.fit, false);
+    { const pos = (v.currentTime - ta) / rate; let al = 0; if (V.fadeIn > 0) al = Math.max(al, 1 - pos / V.fadeIn); if (V.fadeOut > 0) al = Math.max(al, 1 - (outDur - pos) / V.fadeOut); if (al > 0) { ctx.save(); ctx.globalAlpha = clamp(al, 0, 1); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.restore(); } }
     if (o.onProgress) o.onProgress(clamp((v.currentTime - ta) / span, 0, 1));
     if (v.currentTime >= ta + span - 0.03) { reachedEnd('end'); return; }
     requestAnimationFrame(draw);
@@ -437,9 +477,9 @@ async function exportMedia(ses, o) {
   draw();
   const ended = onceEv(v, 'ended');
   const cancelled = new Promise((res) => { if (o.ctl) o.ctl.cancel = () => res('cancel'); });
-  v.play().catch(() => {}); if (mix) mix.start();
+  v.play().catch(() => { v.muted = true; return v.play(); }).catch(() => {}); if (mix) mix.start();
   const r = await Promise.race([ended.then(() => 'end'), endP, cancelled]);
-  stop = true; v.pause(); v.muted = wasMuted;
+  stop = true; v.pause(); v.muted = wasMuted; v.playbackRate = 1;
   if (rec.state !== 'inactive') rec.stop();
   await finished; if (mix) mix.close();
   v.currentTime = ta;
@@ -458,8 +498,9 @@ async function saveCopyToLibrary(blob, ses, suffix = ' (معدّل)') {
 }
 
 /** لوحة الإخراج: قياسات المنصات + التنزيل النظيف + المشاركة (تُستخدم في الاستوديو ومركز المشاركة) */
+const audioSpan = (A) => Math.max(1, Math.ceil(Math.min(A.b || A.dur, A.dur) - (A.a || 0) + (A.delay || 0)));
 function exportUI(ses, opts = {}) {
-  const st = { preset: PLATFORM_PRESETS[0], fit: 'cover', fmt: 'image/jpeg', q: 0.92, result: null, asVideo: ses.kind === 'image' && !!(ses.audio && ses.audio.buf), dur: ses.audio ? Math.ceil(ses.audio.dur) : 10 };
+  const st = { preset: PLATFORM_PRESETS[0], fit: 'cover', fmt: 'image/jpeg', q: 0.92, result: null, asVideo: ses.kind === 'image' && !!(ses.audio && ses.audio.buf), dur: ses.audio ? audioSpan(ses.audio) : 10 };
   const root = h('div', { class: 'p-sec' });
   const presetBox = h('div', { class: 'presetlist' });
   const resBox = h('div');
@@ -560,29 +601,53 @@ async function openStudio(item) {
   const canvas = h('canvas', { class: 'st-canvas' }), ctx = canvas.getContext('2d');
   const panel = h('div', { class: 'st-panel' }), tabsEl = h('div', { class: 'st-tabs' });
   const vc = ses.kind === 'video' ? videoControls(ses) : null;
-  const stage = h('div', { class: 'st-stage' }, h('div', { class: 'st-canvas-wrap' }, canvas), vc);
+  const cmpBtn = h('button', { class: 'cmp-btn', title: 'اضغط مع الاستمرار لرؤية الأصل' }, 'مقارنة بالأصل');
+  const cmpSet = (v) => () => { ses.cmp = v; ses.dirty = true; cmpBtn.classList.toggle('on', v); };
+  ['pointerdown'].forEach((ev) => cmpBtn.addEventListener(ev, cmpSet(true))); ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => cmpBtn.addEventListener(ev, cmpSet(false)));
+  const stage = h('div', { class: 'st-stage' }, ses.kind === 'image' ? cmpBtn : null, h('div', { class: 'st-canvas-wrap' }, canvas), vc);
   const IMG0 = ses.kind === 'image';
   const saveMsg = h('span', { class: 'mut', style: { fontSize: '12.5px' } });
   const saveBar = h('div', { class: 'st-save' }, saveMsg, h('div', { class: 'row' },
-    btn('حفظ التعديلات', { cls: 'primary', ic: 'check', onClick: () => saveEdits(true) }),
-    btn('حفظ كنسخة', { ic: 'plus', onClick: () => saveEdits(false) }),
-    IMG0 ? btn('كولاج', { ic: 'image', onClick: () => openCollage(item) }) : null));
+    btn('حفظ على الأصل', { cls: 'primary', ic: 'check', onClick: () => saveFlow({ dest: 'replace' }) }),
+    btn('حفظ كنسخة', { ic: 'plus', onClick: () => saveFlow({ dest: 'copy' }) }),
+    btn('تنزيل', { ic: 'download', onClick: () => saveFlow({ dest: 'download' }) }),
+    btn('خيارات الحفظ', { ic: 'gear', onClick: () => openSaveDialog() })));
   const body = h('div', { class: 'studio' }, stage, h('div', { class: 'st-side' }, tabsEl, panel, saveBar));
   const m = modal('استوديو التحرير — ' + item.name, body, { full: true, noBackClose: true, onClose: () => { open = false; window.removeEventListener('resize', size); ses.dispose(); } });
 
-  /** يحفظ الصورة بكل التعديلات: فوق الأصل (replace) أو كنسخة جديدة في نفس المكان */
-  async function saveEdits(replace) {
-    if (ses.kind === 'video') { setTab('export'); toast('الفيديو يُجهَّز من هنا بزمن تشغيله ثم «حفظ نسخة في المكتبة»', 'info', 4500); return; }
-    if (ses.audio && ses.audio.buf) { setTab('export'); toast('أضفتَ صوتاً: يُخرَج كفيديو من هنا ثم «حفظ نسخة في المكتبة». أزل الصوت من تبويب «صوت» لحفظ الصورة فقط.', 'info', 6000); return; }
-    saveMsg.textContent = 'جارٍ الحفظ…';
+  /** الحفظ الموحّد للصورة والفيديو: على الأصل / نسخة جديدة / تنزيل فقط */
+  async function saveFlow(o) {
+    const asVid = ses.kind === 'video' || !!(ses.audio && ses.audio.buf);
+    const keepFmt = /png|webp/.test(item.mime || '') ? item.mime : 'image/jpeg';
+    let ctl = {}, label = h('div', { class: 'mut' }, 'جارٍ التجهيز…'), bar = h('i');
+    const pm = modal(o.dest === 'download' ? 'تجهيز التنزيل' : 'جارٍ الحفظ', h('div', { class: 'p-sec' }, label, h('div', { class: 'progress' }, bar),
+      asVid ? h('div', { class: 'warnbox' }, 'يُسجَّل الفيديو بزمنه الحقيقي، أبقِ هذا التبويب ظاهراً حتى ينتهي.') : null,
+      asVid ? btn('إلغاء', { cls: 'sm bad', onClick: () => { if (ctl.cancel) ctl.cancel(); } }) : null), { noBackClose: true });
     try {
-      const keepFmt = /png|webp/.test(item.mime || '') ? item.mime : 'image/jpeg';
-      const r = await exportMedia(ses, { preset: PLATFORM_PRESETS[0], fit: 'cover', fmt: keepFmt, q: 0.95 });
-      const it = await saveCopyToLibrary(r.blob, ses, replace ? '' : ' (معدّل)');
-      if (replace) { it.fav = item.fav; await DB.put('items', it); await deleteItem(item, true, true); }
-      saveMsg.textContent = ''; toast(replace ? 'تم حفظ التعديلات في المكتبة' : 'تم حفظ نسخة معدّلة في المكتبة', 'ok');
-      if (replace) { m.close(); if (typeof render === 'function') render(); }
-    } catch (e) { saveMsg.textContent = ''; toast(e.message || 'تعذّر الحفظ', 'bad', 5000); }
+      const r = await exportMedia(ses, { preset: o.preset || PLATFORM_PRESETS[0], fit: o.fit || 'cover', fmt: o.fmt || keepFmt, q: o.q || 0.95, asVideo: asVid && ses.kind === 'image', dur: ses.audio ? audioSpan(ses.audio) : 10, ctl,
+        onProgress: (p) => { label.textContent = `جارٍ التصدير… ${Math.round(p * 100)}%`; bar.style.width = Math.round(p * 100) + '%'; } });
+      if (o.dest === 'download') { await downloadBlob(r.blob, r.name); pm.close(); toast('تم التنزيل', 'ok'); return; }
+      const it = await saveCopyToLibrary(r.blob, ses, o.dest === 'replace' ? '' : ' (معدّل)');
+      if (o.dest === 'replace') { it.fav = item.fav; await DB.put('items', it); await deleteItem(item, true, true); }
+      pm.close(); toast(o.dest === 'replace' ? 'تم حفظ التعديلات على الأصل' : 'تم حفظ نسخة معدّلة في المكتبة', 'ok');
+      if (o.dest === 'replace') { m.close(); if (typeof render === 'function') render(); }
+    } catch (e) { pm.close(); toast(e.message || 'تعذّر الحفظ', e.message === 'أُلغي التصدير' ? 'info' : 'bad', 5000); }
+  }
+  function openSaveDialog() {
+    const st = { dest: 'copy', fmt: 'keep', q: 0.92, preset: PLATFORM_PRESETS[0] };
+    const box = h('div', { class: 'p-sec' });
+    const draw = () => {
+      box.replaceChildren(h('h4', {}, 'أين يُحفظ؟'),
+        chips([['replace', 'على الأصل (يستبدله)'], ['copy', 'نسخة جديدة في المكتبة'], ['download', 'تنزيل فقط']], st.dest, (k) => { st.dest = k; draw(); }),
+        h('div', { class: 'note' }, st.dest === 'replace' ? 'يُستبدل العنصر الأصلي بالنسخة المعدّلة (يبقى في نفس المكان والتصنيف).' : st.dest === 'copy' ? 'يبقى الأصل كما هو وتُضاف نسخة معدّلة بجانبه.' : 'لا يتغيّر شيء في المكتبة؛ يُنزَّل ملف نظيف.'),
+        h('div', { class: 'field' }, h('span', {}, 'القياس / المنصة'), sel(PLATFORM_PRESETS.map((p) => [p.id, p.name + (p.w ? ` (${p.w}×${p.h})` : '')]), st.preset.id, (v) => { st.preset = PLATFORM_PRESETS.find((p) => p.id === v); })));
+      if (ses.kind === 'image' && !(ses.audio && ses.audio.buf)) {
+        const qv = h('b', {}, Math.round(st.q * 100) + '%'), qr = h('input', { type: 'range', min: 50, max: 100, value: Math.round(st.q * 100), onInput: () => { st.q = qr.value / 100; qv.textContent = qr.value + '%'; } });
+        box.append(h('div', { class: 'field' }, h('span', {}, 'الصيغة'), sel([['keep', 'كما هي (JPEG أو PNG)'], ['image/jpeg', 'JPEG'], ['image/png', 'PNG'], ['image/webp', 'WebP']], st.fmt, (v) => { st.fmt = v; })), h('div', { class: 'field' }, h('span', {}, 'الجودة: ', qv), qr));
+      } else box.append(h('div', { class: 'note' }, ses.kind === 'video' ? 'يُصدَّر الفيديو (مع القص والسرعة والصوت المضاف إن وُجدت).' : 'سيُحفظ كفيديو بالصوت المضاف.'));
+      box.append(h('div', { class: 'row', style: { marginTop: '12px' } }, btn('حفظ', { cls: 'primary', ic: 'check', onClick: () => { dm.close(); saveFlow({ dest: st.dest, preset: st.preset, fmt: st.fmt === 'keep' ? undefined : st.fmt, q: st.q }); } })));
+    };
+    const dm = modal('خيارات الحفظ', box, {}); draw();
   }
   function size() {
     const maxW = Math.max(180, stage.clientWidth - 24), maxH = Math.max(160, stage.clientHeight - (vc ? 80 : 24));
@@ -645,7 +710,7 @@ async function openStudio(item) {
     } else if (tab === 'draw') {
       const st = { color: pen.color, size: pen.size / 1000 * (pen.mode === 'hl' ? 2.6 : 1), alpha: pen.mode === 'hl' ? 0.4 : 1, pts: [[p.x, p.y]] };
       ses.strokes.push(st); drag = { type: 'draw', st }; ses.dirty = true;
-    } else if (tab === 'stickers') {
+    } else if (tab === 'stickers' || tab === 'mark') {
       const hit = ses.hitSticker(W, H, p.x, p.y);
       if (hit !== ses.ssel) { ses.ssel = hit; renderPanel(); }
       if (hit >= 0) drag = { type: 'sticker', dx: ses.stickers[hit].x - p.x, dy: ses.stickers[hit].y - p.y };
@@ -683,19 +748,32 @@ async function openStudio(item) {
 
   /* لوحات الأدوات */
   const IMG = ses.kind === 'image';
-  const TABS = [['filters', 'فلاتر'], ['enhance', 'تحسين'], ['transform', 'تحويل'], !IMG && ['trim', 'قص الفيديو'], IMG && ['crop', 'قص'], IMG && ['cutout', 'إزالة الخلفية'], ['text', 'نص'], IMG && ['stickers', 'ملصقات'], IMG && ['draw', 'رسم'], ['hide', 'إخفاء'], ['audio', 'صوت'], ['name', 'الاسم'], ['export', 'إخراج']].filter(Boolean);
+  const GROUPS = [
+    ['edit', 'تحرير', [['filters', 'فلاتر'], ['enhance', 'تحسين'], ['transform', 'تحويل'], IMG && ['crop', 'قص'], !IMG && ['trim', 'قص الفيديو'], !IMG && ['vtools', 'مونتاج']].filter(Boolean)],
+    IMG && ['bg', 'الخلفية', [['cutout', 'إزالة الخلفية']]],
+    ['add', 'إضافات', [['text', 'نص'], IMG && ['stickers', 'ملصقات'], ['mark', 'علامة مائية'], IMG && ['draw', 'رسم'], ['hide', 'إخفاء'], IMG && ['collage', 'كولاج']].filter(Boolean)],
+    ['av', 'الصوت', [['audio', 'الصوت']]],
+    ['out', 'الحفظ', [['name', 'الاسم'], ['export', 'إخراج ومشاركة']]],
+  ].filter(Boolean);
+  const groupOf = (k) => GROUPS.find((g) => g[2].some((t) => t[0] === k)) || GROUPS[0];
   function setTab(k) {
-    tab = k; ses.stopPrev(); if (k !== 'text') ses.sel = -1; if (k !== 'stickers') ses.ssel = -1; ses.cursor = null; ses.dirty = true;
+    tab = k; ses.stopPrev(); if (k !== 'text') ses.sel = -1; if (k !== 'stickers' && k !== 'mark') ses.ssel = -1; ses.cursor = null; ses.dirty = true;
     if (k !== 'crop') ses.crop = null;
     if (k === 'crop' || k === 'cutout') { ses.ensureWork(); }
     if (k === 'crop') { setCropRatio(cropSt.ratio); }
     canvas.style.cursor = k === 'crop' || k === 'draw' || k === 'hide' || (k === 'cutout' && cut.tool) ? 'crosshair' : k === 'text' || k === 'stickers' ? 'move' : 'default';
     drawTabs(); renderPanel(); size();
   }
-  function drawTabs() { tabsEl.replaceChildren(...TABS.map(([k, l]) => h('button', { class: tab === k ? 'on' : '', onClick: () => setTab(k) }, l))); }
+  function drawTabs() {
+    const g = groupOf(tab);
+    const row1 = h('div', { class: 'st-groups' }, GROUPS.map((gr) => h('button', { class: gr[0] === g[0] ? 'on' : '', onClick: () => setTab(gr[2][0][0]) }, gr[1])));
+    const kids = [row1];
+    if (g[2].length > 1) kids.push(h('div', { class: 'st-sub' }, g[2].map(([k, l]) => h('button', { class: tab === k ? 'on' : '', onClick: () => setTab(k) }, l))));
+    tabsEl.replaceChildren(...kids);
+  }
   function renderPanel() {
     panel.replaceChildren();
-    const f = { filters: panelFilters, enhance: panelEnhance, transform: panelTransform, crop: panelCrop, cutout: panelCutout, text: panelText, stickers: panelStickers, draw: panelDraw, hide: panelHide, trim: panelTrim, audio: panelAudio, name: panelName }[tab];
+    const f = { filters: panelFilters, enhance: panelEnhance, transform: panelTransform, crop: panelCrop, cutout: panelCutout, text: panelText, stickers: panelStickers, draw: panelDraw, hide: panelHide, trim: panelTrim, vtools: panelVideo, mark: panelMark, collage: panelCollage, audio: panelAudio, name: panelName }[tab];
     if (f) panel.append(f()); else panel.append(exportUI(ses, { onResult: null }));
   }
   const slider = (label, key, obj, min, max, fmt = (v) => v, after) => {
@@ -766,44 +844,146 @@ async function openStudio(item) {
       h('div', { class: 'note' }, 'ثم اذهب إلى «إخراج» لتجهيز الفيديو المقصوص وحفظه.'));
     return w;
   }
-  /* ---- إضافة صوت (للصورة والفيديو) ---- */
+  /* ---- الصوت: فصل واستبدال وإضافة (للصورة والفيديو) ---- */
+  async function decodeBlob(blob) {
+    if (blob.size > 160e6) throw new Error('الملف كبير جداً لمعالجة صوته داخل المتصفح (الحد 160MB)');
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) throw new Error('المتصفح لا يدعم معالجة الصوت');
+    ses.ac = ses.ac || new AC(); return ses.ac.decodeAudioData(await blob.arrayBuffer());
+  }
+  const setAudio = (buf, name) => { ses.audio = { name, buf, dur: buf.duration, vol: 1, loop: false, fadeIn: 0, fadeOut: 1, delay: 0, a: 0, b: buf.duration, keepOrig: true, origVol: 1 }; ses.peaks = audioPeaks(buf, 600); };
   function panelAudio() {
     const w = h('div', { class: 'p-sec' }), A = ses.audio, v = ses.kind === 'video' ? ses.src : null;
+    const fail = (e) => toast(e && e.message && /[\u0600-\u06ff]/.test(e.message) ? e.message : 'تعذّر قراءة الصوت (جرّب MP3 أو M4A أو WAV)', 'bad', 5000);
     const fi = h('input', { type: 'file', accept: 'audio/*,.mp3,.m4a,.wav,.ogg,.aac,.flac,.opus', style: { display: 'none' }, onChange: async () => {
       const f = fi.files[0]; fi.value = ''; if (!f) return;
-      try {
-        toast('جارٍ قراءة الصوت…', 'info', 1500);
-        const AC = window.AudioContext || window.webkitAudioContext; if (!AC) throw new Error('المتصفح لا يدعم معالجة الصوت');
-        ses.ac = ses.ac || new AC(); const buf = await ses.ac.decodeAudioData(await f.arrayBuffer());
-        ses.audio = { name: f.name, buf, dur: buf.duration, vol: 1, loop: false, fade: true, keepOrig: true, origVol: 1 };
-        renderPanel(); toast('تمت إضافة الصوت', 'ok', 1800);
-      } catch (e) { toast(e && e.message && /^[\u0600-\u06ff]/.test(e.message) ? e.message : 'تعذّر قراءة هذا الملف الصوتي (جرّب MP3 أو M4A أو WAV)', 'bad', 5000); }
+      try { toast('جارٍ قراءة الصوت…', 'info', 1500); setAudio(await decodeBlob(f), f.name); renderPanel(); toast('تمت إضافة الصوت', 'ok', 1800); } catch (e) { fail(e); }
     } });
-    w.append(h('div', { class: 'note' }, ses.kind === 'image' ? 'أضف ملفاً صوتياً (موسيقى أو تسجيل) ثم أخرج الصورة كفيديو بالصوت من تبويب «إخراج».' : 'أضف ملفاً صوتياً ليُدمج مع الفيديو (مع إبقاء صوته الأصلي أو استبداله).'),
-      h('div', { class: 'row' }, btn(A ? 'استبدال الملف الصوتي' : 'اختيار ملف صوتي', { cls: 'primary', ic: 'plus', onClick: () => fi.click() }), fi));
+    if (v) {
+      const muted = ses.vo.muteOrig;
+      w.append(h('div', { class: 'card-sec' }, h('h4', {}, '🎬 صوت الفيديو الأصلي'),
+        h('div', { class: 'row' },
+          btn('فصل الصوت وتنزيله (WAV)', { cls: 'sm primary', ic: 'download', onClick: async () => {
+            try { toast('جارٍ فصل الصوت…', 'info', 2500); const buf = await decodeBlob(item.blob); await saveBlobFile(wavFromBuffer(buf), item.name.replace(/\.[^.]+$/, '') + ' (صوت).wav'); toast('تم تنزيل الصوت المفصول', 'ok'); }
+            catch (e) { fail(e); }
+          } }),
+          btn('استخدامه كمسار قابل للتعديل', { cls: 'sm', onClick: async () => {
+            try { toast('جارٍ فصل الصوت…', 'info', 2500); const buf = await decodeBlob(item.blob); setAudio(buf, item.name + ' (صوت الفيديو)'); ses.audio.keepOrig = false; ses.vo.muteOrig = false; renderPanel(); toast('صار الصوت مساراً مستقلاً: قصّه أو أضف تلاشياً، والصوت الأصلي مكتوم', 'ok', 4500); }
+            catch (e) { fail(e); }
+          } })),
+        (() => { const c = h('input', { type: 'checkbox', checked: muted, onChange: () => { ses.vo.muteOrig = c.checked; renderPanel(); } }); return h('label', { class: 'chk' }, c, 'حذف صوت الفيديو الأصلي من الناتج (كتم نهائي)'); })()));
+    }
+    w.append(h('div', { class: 'card-sec' }, h('h4', {}, '🎵 ' + (v ? 'صوت جديد للفيديو' : 'صوت للصورة')),
+      h('div', { class: 'note' }, ses.kind === 'image' ? 'أضف موسيقى أو تسجيلاً ثم أخرج الصورة كفيديو بالصوت (من «حفظ» أو «إخراج»).' : 'أضف مساراً صوتياً يُدمج مع الفيديو، أو يستبدل صوته الأصلي.'),
+      h('div', { class: 'row' }, btn(A ? 'استبدال الملف' : 'رفع ملف صوتي', { cls: 'primary sm', ic: 'plus', onClick: () => fi.click() }),
+        btn('من فيديو في المكتبة', { cls: 'sm', ic: 'video', onClick: () => pickAudioFromVideo() }), fi)));
     if (!A) return w;
-    w.append(h('div', { class: 'resultbox' }, '🎵 ' + A.name + ' — ' + fmtDur(A.dur)),
-      slider('مستوى الصوت المضاف', 'vol', A, 0, 2, (x) => Math.round(x * 100) + '%'));
+    // موجة الصوت + نطاق القص
+    const cv = h('canvas', { class: 'wave', width: 640, height: 90 }), px = cv.getContext('2d');
+    const drawWave = () => {
+      const W = cv.width, H = cv.height; px.clearRect(0, 0, W, H); px.fillStyle = 'rgba(255,255,255,.04)'; px.fillRect(0, 0, W, H);
+      const pk = ses.peaks || (ses.peaks = audioPeaks(A.buf, 600)), n = pk.length;
+      for (let i = 0; i < n; i++) { const x = i / n, inside = x * A.dur >= A.a && x * A.dur <= A.b; px.fillStyle = inside ? '#7c6cff' : 'rgba(255,255,255,.18)'; const hh = Math.max(2, pk[i] * H * 0.9); px.fillRect(i * W / n, (H - hh) / 2, Math.max(1, W / n - 0.5), hh); }
+      px.fillStyle = '#22d3ee'; px.fillRect(A.a / A.dur * W, 0, 2, H); px.fillRect(A.b / A.dur * W - 2, 0, 2, H);
+    };
+    const F = (x) => fmtDur(Math.floor(x)) + '.' + Math.floor((x % 1) * 10), la = h('b'), lb = h('b'), ll = h('b');
+    const ra = h('input', { type: 'range', min: 0, max: 1000, value: Math.round(A.a / A.dur * 1000) }), rb = h('input', { type: 'range', min: 0, max: 1000, value: Math.round(A.b / A.dur * 1000) });
+    const upd = () => { la.textContent = F(A.a); lb.textContent = F(A.b); ll.textContent = F(A.b - A.a); drawWave(); };
+    ra.addEventListener('input', () => { A.a = Math.min(ra.value / 1000 * A.dur, A.b - 0.2); ra.value = Math.round(A.a / A.dur * 1000); upd(); });
+    rb.addEventListener('input', () => { A.b = Math.max(rb.value / 1000 * A.dur, A.a + 0.2); rb.value = Math.round(A.b / A.dur * 1000); upd(); });
+    upd();
+    const num = (label, key, max, step = 0.5) => { const val = h('b', {}, (A[key] || 0).toFixed(1) + ' ث'); const r = h('input', { type: 'range', min: 0, max, step, value: A[key] || 0, onInput: () => { A[key] = +r.value; val.textContent = (+r.value).toFixed(1) + ' ث'; } }); return h('label', { class: 'slider' }, h('span', {}, label), val, r); };
     const lp = h('input', { type: 'checkbox', checked: A.loop, onChange: () => { A.loop = lp.checked; } });
-    const fd = h('input', { type: 'checkbox', checked: A.fade, onChange: () => { A.fade = fd.checked; } });
-    w.append(h('label', { class: 'chk' }, lp, 'كرّر الصوت إن كان أقصر من المقطع'), h('label', { class: 'chk' }, fd, 'تلاشٍ تدريجي في النهاية'));
+    w.append(h('div', { class: 'card-sec' }, h('h4', {}, '🎚 ' + A.name), cv,
+      h('label', { class: 'slider' }, h('span', {}, 'بداية المقطع الصوتي'), la, ra), h('label', { class: 'slider' }, h('span', {}, 'نهاية المقطع الصوتي'), lb, rb),
+      h('div', { class: 'mut', style: { fontSize: '12.5px' } }, 'الطول المستخدم: ', ll, ' من ', fmtDur(A.dur)),
+      slider('مستوى الصوت', 'vol', A, 0, 2, (x) => Math.round(x * 100) + '%'), num('تلاشٍ عند البداية', 'fadeIn', 10), num('تلاشٍ عند النهاية', 'fadeOut', 10), num('تأخير بدء الصوت', 'delay', 30),
+      h('label', { class: 'chk' }, lp, 'كرّر الصوت إن كان أقصر من المقطع')));
     if (v) {
       const ko = h('input', { type: 'checkbox', checked: A.keepOrig, onChange: () => { A.keepOrig = ko.checked; renderPanel(); } });
-      w.append(h('label', { class: 'chk' }, ko, 'إبقاء الصوت الأصلي للفيديو'));
-      if (A.keepOrig) w.append(slider('مستوى الصوت الأصلي', 'origVol', A, 0, 2, (x) => Math.round(x * 100) + '%'));
+      w.append(h('div', { class: 'card-sec' }, h('h4', {}, 'المزج مع الصوت الأصلي'), h('label', { class: 'chk' }, ko, 'إبقاء الصوت الأصلي للفيديو'), A.keepOrig ? slider('مستوى الصوت الأصلي', 'origVol', A, 0, 2, (x) => Math.round(x * 100) + '%') : null));
     }
-    const pb = btn('تجربة الصوت', { ic: 'play', cls: 'sm', onClick: () => {
-      if (ses.prev) { ses.stopPrev(); pb.lastChild.textContent = 'تجربة الصوت'; return; }
+    const pb = btn('تجربة', { ic: 'play', cls: 'sm', onClick: () => {
+      if (ses.prev) { ses.stopPrev(); pb.lastChild.textContent = 'تجربة'; return; }
       ses.ac = ses.ac || new (window.AudioContext || window.webkitAudioContext)(); ses.ac.resume();
-      const n = ses.ac.createBufferSource(), g = ses.ac.createGain(); n.buffer = A.buf; n.loop = A.loop; g.gain.value = A.vol; n.connect(g); g.connect(ses.ac.destination); n.start();
-      let vm = null;
-      if (v) { vm = v.muted; v.muted = !A.keepOrig; v.currentTime = ses.trim ? ses.trim.a : 0; v.play().catch(() => {}); }
-      n.onended = () => { if (ses.prev) { ses.stopPrev(); pb.lastChild.textContent = 'تجربة الصوت'; } };
+      const n = ses.ac.createBufferSource(), g = ses.ac.createGain(); n.buffer = A.buf; g.gain.value = A.vol; n.connect(g); g.connect(ses.ac.destination);
+      if (A.loop) { n.loop = true; n.loopStart = A.a; n.loopEnd = A.b; n.start(0, A.a); } else n.start(0, A.a, A.b - A.a);
+      if (v) { v.muted = !A.keepOrig || ses.vo.muteOrig; v.currentTime = ses.trim ? ses.trim.a : 0; v.play().catch(() => {}); }
+      n.onended = () => { if (ses.prev) { ses.stopPrev(); pb.lastChild.textContent = 'تجربة'; } };
       ses.prev = { stop() { n.onended = null; try { n.stop(); } catch { /* */ } if (v) { v.pause(); v.muted = true; } } };
-      pb.lastChild.textContent = 'إيقاف التجربة';
+      pb.lastChild.textContent = 'إيقاف';
     } });
-    w.append(h('div', { class: 'row', style: { marginTop: '8px' } }, pb, btn('إزالة الصوت', { cls: 'sm bad', ic: 'trash', onClick: () => { ses.stopPrev(); ses.audio = null; renderPanel(); } })));
-    if (ses.kind === 'image') w.append(h('div', { class: 'note' }, `مدة الفيديو الافتراضية = طول الصوت (${fmtDur(A.dur)}). يمكن تغييرها في «إخراج».`));
+    w.append(h('div', { class: 'row' }, pb, btn('تنزيل المقطع (WAV)', { cls: 'sm', ic: 'download', onClick: async () => {
+      const sr = A.buf.sampleRate, s0 = Math.floor(A.a * sr), s1 = Math.floor(A.b * sr), ac2 = new OfflineAudioContext(Math.min(2, A.buf.numberOfChannels), s1 - s0, sr), b2 = ac2.createBuffer(Math.min(2, A.buf.numberOfChannels), s1 - s0, sr);
+      for (let c = 0; c < b2.numberOfChannels; c++) b2.copyToChannel(A.buf.getChannelData(c).subarray(s0, s1), c);
+      await saveBlobFile(wavFromBuffer(b2), A.name.replace(/\.[^.]+$/, '') + ' (مقطع).wav');
+    } }), btn('إزالة', { cls: 'sm bad', ic: 'trash', onClick: () => { ses.stopPrev(); ses.audio = null; ses.peaks = null; renderPanel(); } })));
+    return w;
+  }
+  function pickAudioFromVideo() {
+    const vids = mediaItems().filter((i) => i.type === 'video' && i.id !== item.id);
+    if (!vids.length) { toast('لا توجد فيديوهات أخرى في المكتبة', 'info'); return; }
+    const mm = modal('اختر فيديو لاستخدام صوته', h('div', { class: 'grid' }, vids.map((it) => h('div', { class: 'card' },
+      h('div', { class: 'thumb', onClick: async () => { try { toast('جارٍ فصل الصوت…', 'info', 2500); setAudio(await decodeBlob(it.blob), it.name + ' (صوت)'); mm.close(); renderPanel(); } catch (e) { toast(e.message || 'تعذّر فصل الصوت', 'bad', 5000); } } }, h('img', { src: it.thumb, alt: it.name, loading: 'lazy' })),
+      h('div', { class: 'cbody' }, h('div', { class: 'cname', title: it.name }, baseName(it.name)))))), {});
+  }
+  /* ---- مونتاج الفيديو: السرعة والتلاشي ولقطة ---- */
+  function panelVideo() {
+    const w = h('div', { class: 'p-sec' }), v = ses.src, V = ses.vo;
+    const span = ses.trim ? ses.trim.b - ses.trim.a : (v.duration || 0), out = h('b');
+    const upd = () => { out.textContent = fmtDur(span / V.speed); v.playbackRate = V.speed; };
+    w.append(h('div', { class: 'card-sec' }, h('h4', {}, '⏱ السرعة'),
+      chips([[0.25, '0.25×'], [0.5, '0.5×'], [0.75, '0.75×'], [1, 'عادية'], [1.25, '1.25×'], [1.5, '1.5×'], [2, '2×'], [3, '3×'], [4, '4×']], V.speed, (k) => { V.speed = k; renderPanel(); }),
+      h('div', { class: 'mut', style: { fontSize: '12.5px', marginTop: '6px' } }, 'مدة الناتج: ', out)));
+    const fade = (label, key) => { const val = h('b', {}, V[key].toFixed(1) + ' ث'); const r = h('input', { type: 'range', min: 0, max: 5, step: 0.5, value: V[key], onInput: () => { V[key] = +r.value; val.textContent = (+r.value).toFixed(1) + ' ث'; } }); return h('label', { class: 'slider' }, h('span', {}, label), val, r); };
+    w.append(h('div', { class: 'card-sec' }, h('h4', {}, '🌗 التلاشي (صورة وصوت)'), fade('ظهور تدريجي من الأسود', 'fadeIn'), fade('اختفاء تدريجي إلى الأسود', 'fadeOut'), h('div', { class: 'note' }, 'يظهر أثر التلاشي في الفيديو الناتج (وليس في المعاينة).')));
+    w.append(h('div', { class: 'card-sec' }, h('h4', {}, '📸 لقطة من الفيديو'), h('div', { class: 'note' }, 'قف على اللقطة المطلوبة بشريط التشغيل ثم احفظها كصورة بكل التعديلات المطبّقة.'),
+      h('div', { class: 'row' }, btn('حفظ اللقطة في المكتبة', { cls: 'sm primary', ic: 'image', onClick: () => snap(true) }), btn('تنزيل اللقطة', { cls: 'sm', ic: 'download', onClick: () => snap(false) }))));
+    async function snap(toLib) {
+      const c = mkCanvas(v.videoWidth || 640, v.videoHeight || 360); ses.draw(c.getContext('2d'), c.width, c.height, 'cover', false);
+      const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.95)); if (!blob) { toast('تعذّر التقاط اللقطة', 'bad'); return; }
+      if (toLib) { await saveCopyToLibrary(blob, ses, ' (لقطة ' + fmtDur(v.currentTime).replace(':', '-') + ')'); toast('حُفظت اللقطة كصورة في المكتبة', 'ok'); if (typeof render === 'function') render(); }
+      else { await saveBlobFile(blob, item.name.replace(/\.[^.]+$/, '') + ' (لقطة).jpg'); }
+    }
+    w.append(h('div', { class: 'note' }, 'القص: تبويب «قص الفيديو». الصوت: تبويب «الصوت». ثم «حفظ على الأصل» أو «حفظ كنسخة».'));
+    upd(); return w;
+  }
+  /* ---- علامة مائية (شعار أو نص) ---- */
+  function addLogo(blob) {
+    const url = URL.createObjectURL(blob), im = new Image();
+    im.onload = () => {
+      const id = 'lg' + uid(); ses.logos.set(id, im);
+      ses.stickers.push({ kind: 'logo', logoId: id, aspect: im.naturalWidth / im.naturalHeight, x: 0.84, y: 0.9, size: 0.12, rot: 0, alpha: 0.75, tile: false });
+      ses.ssel = ses.stickers.length - 1; ses.dirty = true; renderPanel();
+    };
+    im.onerror = () => toast('تعذّر قراءة الصورة', 'bad'); im.src = url;
+  }
+  function panelMark() {
+    const w = h('div', { class: 'p-sec' });
+    const fi = h('input', { type: 'file', accept: 'image/*', style: { display: 'none' }, onChange: () => { const f = fi.files[0]; fi.value = ''; if (f) addLogo(f); } });
+    w.append(h('div', { class: 'note' }, 'أضف شعارك أو نصاً شفافاً فوق الصورة/الفيديو لحماية أعمالك. اسحب الشعار على المعاينة لتحريكه.'),
+      h('div', { class: 'row' }, btn('شعار من الجهاز', { cls: 'primary sm', ic: 'plus', onClick: () => fi.click() }),
+        btn('شعار من المكتبة', { cls: 'sm', ic: 'image', onClick: () => {
+          const imgs = mediaItems().filter((i) => i.type === 'image' && i.id !== item.id); if (!imgs.length) { toast('لا توجد صور أخرى في المكتبة', 'info'); return; }
+          const mm = modal('اختر الشعار', h('div', { class: 'grid' }, imgs.map((it) => h('div', { class: 'card' }, h('div', { class: 'thumb', onClick: () => { mm.close(); addLogo(it.blob); } }, h('img', { src: it.thumb, alt: it.name, loading: 'lazy' })), h('div', { class: 'cbody' }, h('div', { class: 'cname' }, baseName(it.name)))))), {});
+        } }),
+        btn('علامة نصية', { cls: 'sm', ic: 'plus', onClick: () => { ses.texts.push({ text: '© اسمك', x: 0.8, y: 0.92, size: 0.05, color: '#ffffff', font: 'Tahoma', bold: true, stroke: false, strokeColor: '#000000', shadow: true, alpha: 0.7 }); ses.sel = ses.texts.length - 1; setTab('text'); } }), fi));
+    const logos = ses.stickers.map((st, i) => [st, i]).filter(([st]) => st.kind === 'logo');
+    if (logos.length) w.append(h('h4', {}, 'الشعارات'), ...logos.map(([st, i]) => h('div', { class: 'listrow' + (i === ses.ssel ? ' on' : ''), onClick: () => { ses.ssel = i; ses.dirty = true; renderPanel(); } }, h('span', {}, 'شعار ' + (logos.findIndex(([, j]) => j === i) + 1)), ibtn('trash', 'حذف', (e) => { e.stopPropagation(); ses.stickers.splice(i, 1); ses.ssel = -1; ses.dirty = true; renderPanel(); }))));
+    const t = ses.stickers[ses.ssel];
+    if (t && t.kind === 'logo') {
+      const pos = (x, y) => btn('', { cls: 'sm pos', onClick: () => { t.x = x; t.y = y; t.tile = false; ses.dirty = true; renderPanel(); } });
+      const tl = h('input', { type: 'checkbox', checked: !!t.tile, onChange: () => { t.tile = tl.checked; ses.dirty = true; } });
+      w.append(h('h4', {}, 'ضبط الشعار المحدد'), slider('الحجم', 'size', t, 0.03, 0.8, (x) => Math.round(x * 100) + '%'), slider('الشفافية', 'alpha', t, 0.05, 1, (x) => Math.round(x * 100) + '%'), slider('الدوران', 'rot', t, -180, 180, (x) => x + '°'),
+        h('label', { class: 'chk' }, tl, 'تكرار الشعار على كامل الصورة (حماية أقوى)'),
+        h('div', { class: 'posgrid' }, [[0.12, 0.1], [0.5, 0.1], [0.88, 0.1], [0.12, 0.5], [0.5, 0.5], [0.88, 0.5], [0.12, 0.9], [0.5, 0.9], [0.88, 0.9]].map(([x, y]) => pos(x, y))));
+    }
+    return w;
+  }
+  /* ---- كولاج ---- */
+  function panelCollage() {
+    const w = h('div', { class: 'p-sec' });
+    w.append(h('div', { class: 'card-sec' }, h('h4', {}, '🧩 كولاج الصور'), h('div', { class: 'note' }, 'ادمج عدة صور في تصميم واحد: 11 تخطيطاً، نسب أبعاد، حدود وزوايا مدوّرة وألوان خلفية، وتحريك وتكبير كل صورة داخل خليتها. تبدأ الخلية الأولى بصورتك الحالية.'),
+      btn('فتح أداة الكولاج', { cls: 'primary', ic: 'image', onClick: () => openCollage(item) })));
     return w;
   }
 
@@ -811,37 +991,45 @@ async function openStudio(item) {
   function panelCutout() {
     const w = h('div', { class: 'p-sec' });
     const msg = h('div', { class: 'mut', style: { fontSize: '13px', margin: '6px 0', minHeight: '18px' } });
-    w.append(h('div', { class: 'note' }, 'تعمل الأدوات على جهازك فقط دون رفع الصورة. الإزالة التلقائية ممتازة للخلفيات المتجانسة (جدار، سماء، خلفية استوديو)؛ للخلفيات المعقّدة استخدم «تحديد بمربع» أو العصا السحرية، ثم الممحاة والاستعادة لتنقيح الحواف.'));
-    w.append(btn('إزالة الخلفية تلقائياً', { cls: 'primary', ic: 'sparkle', onClick: () => {
-      const r = ses.autoRemove({ tol: cut.tol, shrink: cut.shrink, feather: cut.feather });
-      if (!r.ok) { msg.textContent = r.msg; toast(r.msg, 'warn', 4500); return; }
-      msg.textContent = `تمت الإزالة (${Math.round(r.pct * 100)}% من الصورة). نقّح الحواف بالعصا والممحاة والاستعادة.`; renderBg();
-    } }), msg);
-    w.append(slider('التحمّل (مدى تشابه اللون)', 'tol', cut, 5, 90, (v) => v), slider('تقليص الحواف (يزيل الهالة)', 'shrink', cut, 0, 4, (v) => v + 'px'), slider('تنعيم الحواف', 'feather', cut, 0, 6, (v) => v + 'px'));
-    w.append(h('h4', {}, 'أدوات التنقيح'), chips([[null, 'بدون'], ['rect', 'تحديد بمربع'], ['wand', 'عصا سحرية'], ['erase', 'ممحاة'], ['restore', 'استعادة']], cut.tool, (k) => { cut.tool = k; canvas.style.cursor = k ? 'crosshair' : 'default'; ses.cursor = null; renderPanel(); }));
-    if (cut.tool === 'rect') w.append(h('div', { class: 'note' }, 'ارسم مربعاً يحيط بالشيء المراد إبقاؤه (اترك هامشاً صغيراً من الخلفية حوله). يعمل مع الخلفيات المزدحمة وغير المتجانسة، ويمكنك تكرار الرسم لتحسين النتيجة ثم التنقيح بالممحاة والاستعادة.'));
-    if (cut.tool === 'wand') {
-      const g = h('input', { type: 'checkbox', checked: cut.global, onChange: () => { cut.global = g.checked; } });
-      w.append(h('div', { class: 'note' }, 'اضغط على المنطقة المراد حذفها (يستخدم «التحمّل» أعلاه).'), h('label', { class: 'chk' }, g, 'حذف كل المناطق المشابهة في الصورة (غير متصلة)'));
-    }
-    if (cut.tool === 'erase' || cut.tool === 'restore') {
-      w.append(h('div', { class: 'note' }, cut.tool === 'erase' ? 'ارسم فوق الأجزاء المراد حذفها.' : 'ارسم فوق الأجزاء المحذوفة لإعادتها من الصورة الأصلية.'),
-        slider('حجم الفرشاة', 'size', cut, 1, 25, (v) => v + '%'), slider('نعومة الحافة', 'soft', cut, 0, 1, (v) => Math.round(v * 100) + '%'));
-    }
-    w.append(undoRow());
-    const bgBox = h('div'); w.append(bgBox);
+    const modeCard = (ic, title, sub, on, act) => h('button', { class: 'mode-card' + (on ? ' on' : ''), onClick: act }, h('i', {}, ic), h('b', {}, title), h('small', {}, sub));
+    w.append(h('div', { class: 'card-sec' }, h('h4', {}, '✂ فصل الشيء عن الخلفية'),
+      h('div', { class: 'mode-grid' },
+        modeCard('✨', 'تلقائي', 'للخلفيات الهادئة', false, () => {
+          const r = ses.autoRemove({ tol: cut.tol, shrink: cut.shrink, feather: cut.feather });
+          if (!r.ok) { msg.textContent = r.msg; toast(r.msg, 'warn', 4500); return; }
+          msg.textContent = `تمت الإزالة (${Math.round(r.pct * 100)}% من الصورة). نقّح الحواف إن لزم.`; renderPanel();
+        }),
+        modeCard('▭', 'بمربع', 'للخلفيات المزدحمة', cut.tool === 'rect', () => { cut.tool = 'rect'; canvas.style.cursor = 'crosshair'; renderPanel(); }),
+        modeCard('🪄', 'عصا سحرية', 'اضغط على الخلفية', cut.tool === 'wand', () => { cut.tool = 'wand'; canvas.style.cursor = 'crosshair'; renderPanel(); })), msg,
+      cut.tool === 'rect' ? h('div', { class: 'note' }, 'ارسم على الصورة مربعاً يحيط بالشيء المراد إبقاؤه (اترك هامشاً صغيراً). يمكن تكرار الرسم لتحسين النتيجة.') : null,
+      cut.tool === 'wand' ? (() => { const g = h('input', { type: 'checkbox', checked: cut.global, onChange: () => { cut.global = g.checked; } }); return h('div', {}, h('div', { class: 'note' }, 'اضغط على المنطقة المراد حذفها (يستخدم «التحمّل»).'), h('label', { class: 'chk' }, g, 'حذف كل المناطق المشابهة (غير المتصلة أيضاً)')); })() : null));
+    const det = h('details', { class: 'card-sec' }, h('summary', {}, '⚙ تنقيح الحواف'),
+      slider('التحمّل (مدى تشابه اللون)', 'tol', cut, 5, 90, (v) => v), slider('تقليص الحواف (يزيل الهالة)', 'shrink', cut, 0, 4, (v) => v + 'px'), slider('تنعيم الحواف', 'feather', cut, 0, 6, (v) => v + 'px'),
+      h('h4', {}, 'فرشاة التنقيح'), chips([[null, 'بدون'], ['erase', 'ممحاة'], ['restore', 'استعادة']], cut.tool === 'erase' || cut.tool === 'restore' ? cut.tool : null, (k) => { cut.tool = k; canvas.style.cursor = k ? 'crosshair' : 'default'; renderPanel(); }),
+      cut.tool === 'erase' || cut.tool === 'restore' ? h('div', {}, h('div', { class: 'note' }, cut.tool === 'erase' ? 'ارسم فوق الأجزاء المراد حذفها.' : 'ارسم فوق الأجزاء المحذوفة لإعادتها.'), slider('حجم الفرشاة', 'size', cut, 1, 25, (v) => v + '%'), slider('نعومة الحافة', 'soft', cut, 0, 1, (v) => Math.round(v * 100) + '%')) : null);
+    det.open = true; w.append(det);
+    const cmp = h('button', { class: 'btn sm', title: 'اضغط مع الاستمرار' }, 'اضغط مع الاستمرار: مقارنة بالأصل');
+    ['pointerdown'].forEach((ev) => cmp.addEventListener(ev, () => { ses.cmp = true; ses.dirty = true; })); ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => cmp.addEventListener(ev, () => { ses.cmp = false; ses.dirty = true; }));
+    w.append(h('div', { class: 'row' }, cmp), undoRow());
+    const bgBox = h('div', { class: 'card-sec' }); w.append(bgBox);
+    const GRADS = [['#ff9a9e', '#fad0c4'], ['#a18cd1', '#fbc2eb'], ['#84fab0', '#8fd3f4'], ['#fddb92', '#d1fdff'], ['#0f2027', '#2c5364'], ['#f12711', '#f5af19'], ['#667eea', '#764ba2'], ['#232526', '#414345']];
+    const SOLIDS = ['#ffffff', '#000000', '#f5f5f4', '#fde68a', '#bfdbfe', '#bbf7d0', '#fecaca', '#ddd6fe', '#fed7aa', '#e5e7eb'];
     function renderBg() {
-      bgBox.replaceChildren(h('h4', {}, 'الخلفية الجديدة'),
-        chips([['transparent', 'شفافة'], ['color', 'لون'], ['blur', 'الأصل مموّه'], ['image', 'صورة من المكتبة'], ['black', 'أسود']], ses.bg.mode, (k) => {
+      bgBox.replaceChildren(h('h4', {}, '🖼 الخلفية الجديدة'),
+        chips([['transparent', 'شفافة'], ['color', 'لون'], ['gradient', 'تدرّج'], ['blur', 'الأصل مموّه'], ['image', 'صورة'], ['black', 'أسود']], ses.bg.mode, (k) => {
           if (k === 'image') { pickBgImage(() => { renderBg(); }); return; }
           ses.bg.mode = k; ses.dirty = true; renderBg();
         }));
       if (ses.bg.mode === 'color') {
         const c = h('input', { type: 'color', value: ses.bg.color, onInput: () => { ses.bg.color = c.value; ses.dirty = true; } });
-        const sw = ['#ffffff', '#000000', '#f5f5f4', '#fde68a', '#bfdbfe', '#bbf7d0', '#fecaca', '#ddd6fe'].map((col) => h('button', { class: 'cp-sw', style: { background: col, width: '26px', height: '26px' }, title: col, onClick: () => { ses.bg.color = col; c.value = col; ses.dirty = true; } }));
-        bgBox.append(h('div', { class: 'row' }, ...sw, h('label', { class: 'tf' }, 'مخصص', c)));
+        bgBox.append(h('div', { class: 'row' }, ...SOLIDS.map((col) => h('button', { class: 'cp-sw', style: { background: col, width: '26px', height: '26px' }, title: col, onClick: () => { ses.bg.color = col; c.value = col; ses.dirty = true; } })), h('label', { class: 'tf' }, 'مخصص', c)));
+      }
+      if (ses.bg.mode === 'gradient') {
+        const c1 = h('input', { type: 'color', value: ses.bg.color, onInput: () => { ses.bg.color = c1.value; ses.dirty = true; } }), c2 = h('input', { type: 'color', value: ses.bg.color2, onInput: () => { ses.bg.color2 = c2.value; ses.dirty = true; } });
+        bgBox.append(h('div', { class: 'row' }, ...GRADS.map(([a1, b1]) => h('button', { class: 'cp-sw', style: { background: `linear-gradient(135deg,${a1},${b1})`, width: '34px', height: '26px' }, onClick: () => { ses.bg.color = a1; ses.bg.color2 = b1; c1.value = a1; c2.value = b1; ses.dirty = true; } }))), h('div', { class: 'row' }, h('label', { class: 'tf' }, 'من', c1), h('label', { class: 'tf' }, 'إلى', c2)));
       }
       if (ses.bg.mode === 'transparent') bgBox.append(h('div', { class: 'note' }, 'الشبكة الرمادية تعني الشفافية. عند التصدير يُحفظ PNG للحفاظ عليها.'));
+      bgBox.append(slider('ظل الشيء', 'shadow', ses.bg, 0, 100, (v) => v + '%'));
     }
     bgPanelRefresh = renderBg; renderBg();
     return w;

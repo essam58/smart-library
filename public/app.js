@@ -662,7 +662,7 @@ function viewLibrary(root) {
     btn('جلب من الرابط', { cls: 'primary', ic: 'download', onClick: go }),
     btn('رفع من الجهاز', { ic: 'upload', onClick: async () => { const f = await pickDeviceFiles(); if (f === null) fileIn.click(); else if (f.length) addFiles(f); } }), fileIn));
 
-  const grid = h('div', { class: 'grid' });
+  const grid = h('div', { class: 'grid' + (cardMode() === 'reel' ? ' reels' : '') });
   const tagDD = h('div', { class: 'dd' });
   const renderChips = () => {
     const cur = S.fCat === 'all' ? null : S.cats.find((c) => c.id === S.fCat);
@@ -681,7 +681,9 @@ function viewLibrary(root) {
     h('button', { class: S.fType === v ? 'on' : '', onClick: (e) => { S.fType = v; $$('button', typeSeg).forEach((b) => b.classList.remove('on')); e.currentTarget.classList.add('on'); renderGrid(); } }, l)));
   const search = h('input', { class: 'search', type: 'text', placeholder: 'ابحث بالاسم أو التصنيف أو الموضوع…', value: S.q, onInput: () => { S.q = search.value; renderGrid(); } });
   const placeSel = sel(placeOptions(), S.fPlace, (v) => { S.fPlace = v; renderGrid(); });
-  root.append(h('div', { class: 'filters' }, search, tagDD, typeSeg, placeSel));
+  const modeSeg = h('div', { class: 'seg modeseg', style: { margin: 0 } }, [['reel', 'بطاقات عمودية', 'image'], ['detail', 'بطاقات تفصيلية', 'folder']].map(([m, l, ic]) =>
+    h('button', { class: cardMode() === m ? 'on' : '', title: l, onClick: async () => { S.settings.cardMode = m; await save('settings'); render(); } }, m === 'reel' ? '▮▮▮' : '▤')));
+  root.append(h('div', { class: 'filters' }, search, tagDD, typeSeg, placeSel, modeSeg));
   renderChips();
   root.append(grid);
 
@@ -694,8 +696,37 @@ function viewLibrary(root) {
   }
   renderGrid();
 }
+const cardMode = () => (S.settings && S.settings.cardMode) || 'reel';
 const baseName = (n) => { const e = extOf(n); return e && n.length > e.length + 1 ? n.slice(0, -(e.length + 1)) : n; };
+function reelCard(it) {
+  const ext = extOf(it.name).toUpperCase();
+  return h('div', { class: 'reel' + (it.fav ? ' fav' : ''), onClick: () => openViewer(it) },
+    h('img', { src: it.thumb, alt: it.name, loading: 'lazy' }),
+    it.type === 'video' ? h('span', { class: 'rl-play' }, icon('play', 16)) : null,
+    it.fav ? h('span', { class: 'rl-star' }, icon('star', 14)) : null,
+    h('button', { class: 'rl-more', title: 'خيارات', onClick: (e) => { e.stopPropagation(); openItemMenu(it); } }, '⋮'),
+    h('div', { class: 'rl-info' },
+      h('div', { class: 'rl-title', dir: 'auto' }, baseName(it.name)),
+      h('div', { class: 'rl-meta' }, it.type === 'video' ? h('span', { dir: 'ltr' }, fmtDur(it.dur)) : h('span', { dir: 'ltr' }, it.type === 'doc' ? (ext || 'DOC') : (it.w ? `${it.w}×${it.h}` : ext)),
+        it.cats[0] ? h('span', { class: 'rl-tag' }, catName(it.cats[0])) : null)));
+}
+/** قائمة إجراءات العنصر (للبطاقات العمودية) */
+function openItemMenu(it) {
+  const ext = extOf(it.name).toUpperCase(), done = (fn) => () => { mm.close(); fn(); };
+  const row = (ic, label, fn, cls = '') => h('button', { class: 'sheet-btn ' + cls, onClick: done(fn) }, icon(ic, 18), h('span', {}, label));
+  const mm = modal(baseName(it.name), h('div', { class: 'sheet' },
+    h('div', { class: 'sheet-info' }, [ext, it.type !== 'doc' && it.w ? `${it.w}×${it.h}` : '', fmtBytes(it.size), it.type === 'video' ? fmtDur(it.dur) : ''].filter(Boolean).map((x) => h('span', { class: 'ci', dir: 'ltr' }, x))),
+    h('div', { class: 'cplace' }, icon('folder', 14), h('span', { dir: 'auto' }, placeText(it))),
+    it.cats.length ? h('div', { class: 'cats' }, it.cats.map((c) => h('span', { class: 'cat' }, catName(c)))) : null,
+    it.type !== 'doc' ? row('star', it.fav ? 'إزالة النجمة من لوحة العرض' : 'نجمة: إظهار في لوحة العرض', async () => { it.fav = !it.fav; await DB.put('items', it); render(); }) : null,
+    row('tag', 'تعديل الوسوم', () => openItemCats(it)),
+    row('folder', 'نقل إلى تصنيف وموضوع آخر', () => openItemPlace(it)),
+    it.type !== 'doc' ? row('edit', 'تحرير في الاستوديو', () => openStudio(it)) : null,
+    it.type !== 'doc' ? row('share', 'مشاركة ونشر', () => { S.shareId = it.id; go('share'); }) : null,
+    row('trash', 'حذف', () => deleteItem(it), 'danger')), {});
+}
 function card(it) {
+  if (cardMode() === 'reel') return reelCard(it);
   const favBtn = it.type === 'doc' ? null : h('button', { class: 'icon-btn' + (it.fav ? ' on' : ''), title: it.fav ? 'إزالة النجمة (يُحذف من لوحة العرض)' : 'نجمة: يُعرض في لوحة العرض من مكانه الأصلي', 'aria-label': 'نجمة',
     onClick: async () => { it.fav = !it.fav; await DB.put('items', it); toast(it.fav ? 'أُضيف إلى لوحة العرض ⭐' : 'أُزيل من لوحة العرض', 'ok', 1800); render(); } }, icon('star', 16));
   const catsEl = h('div', { class: 'cats' }, (it.cats.length ? it.cats : []).slice(0, 3).map((c) =>
@@ -1023,6 +1054,8 @@ async function pickSaveDir() {
   try {
     const dir = await window.showDirectoryPicker({ id: 'smart-library', mode: 'readwrite' });
     S.dirHandle = dir; await DB.put('kv', dir, 'dirHandle');
+    let _old = null; try { _old = await legScanWeb(dir); } catch { /* */ }
+    if (_old && _old.files.length) { legacyAfterPick(dir); return dir; }
     try { await dirAt([ROOT_NAME]); toast(`تم اختيار مكان الحفظ: ${dir.name} — أُنشئ فيه مجلد «${ROOT_NAME}»`, 'ok', 4500); } catch { toast('تم اختيار مكان الحفظ: ' + dir.name, 'ok'); }
     return dir;
   } catch (e) {
@@ -1167,6 +1200,7 @@ async function boot() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   clearTimeout(wd);
   shell(); Hero.init(); render(); Inbox.start();
+  setTimeout(() => { if (typeof legacyCheck === 'function') legacyCheck(); }, 900);
   const APPP = CAPP('App');
   if (NATIVE && APPP) APPP.addListener('backButton', () => {
     const ms = $$('.modal-back');

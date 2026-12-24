@@ -373,7 +373,7 @@ function viewArchive(root) {
   if (q) {
     if (!shown.length) root.append(h('p', { class: 'mut' }, 'لا نتائج'));
     const files = S.items.filter((i) => norm(i.name).includes(q));
-    if (files.length) root.append(h('h3', { style: { margin: '18px 0 10px' } }, 'ملفات مطابقة'), h('div', { class: 'grid' }, files.slice(0, 60).map((it) => card(it))));
+    if (files.length) root.append(h('h3', { style: { margin: '18px 0 10px' } }, 'ملفات مطابقة'), h('div', { class: 'grid' + (cardMode() === 'reel' ? ' reels' : '') }, files.slice(0, 60).map((it) => card(it))));
   }
 }
 async function openRootFolder() {
