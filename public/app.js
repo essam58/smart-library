@@ -101,6 +101,7 @@ function ibtn(ic, title, onClick, cls = '') {
   return h('button', { class: 'icon-btn ' + cls, title, 'aria-label': title, onClick }, icon(ic, 17));
 }
 const fmtBytes = (n) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB';
+const fmtClock = (s) => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
 const fmtDur = (s) => { s = Math.round(s || 0); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const dayKey = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -590,7 +591,7 @@ const Hero = {
       const ff = folderOf(id), act = isActive(ff);
       return h('button', { class: 'hero-tab' + (this.tab === id ? ' on' : '') + (act ? '' : ' off'), onClick: () => { this.tab = id; this.manual = true; this.refresh(true); } },
         icon(id === 'fav-img' ? 'image' : id === 'fav-vid' ? 'video' : 'folder', 15), ff.name, h('i', { class: 'dot' + (act ? ' live' : '') }));
-    }), h('button', { class: 'hero-tab', onClick: openHeroSettings }, icon('gear', 15), 'إعدادات العرض'));
+    }), h('button', { class: 'hero-tab', onClick: openHeroSettings }, icon('gear', 15), 'إعدادات العرض'), typeof socialChip === 'function' ? socialChip() : null);
     this.stage = h('div', { class: 'stage' });
     el.append(this.stage);
     if (!this.list.length) {
@@ -604,11 +605,22 @@ const Hero = {
     this.caption = h('div', { class: 'hero-cap' });
     this.count = h('div', { class: 'hero-sub' });
     const playBtn = ibtn(this.playing ? 'pause' : 'play', 'تشغيل/إيقاف مؤقت', () => this.toggle(playBtn));
-    const muteBtn = ibtn(this.muted ? 'mute' : 'volume', 'الصوت', () => { this.muted = !this.muted; $$('video', this.stage).forEach((v) => { v.muted = this.muted; }); muteBtn.replaceChildren(icon(this.muted ? 'mute' : 'volume', 17)); });
-    const ctl = h('div', { class: 'hero-ctl' }, ibtn('skipL', 'السابق', () => this.show(this.idx - 1)), playBtn, ibtn('skipR', 'التالي', () => this.show(this.idx + 1)));
-    if (f.type !== 'image') ctl.append(muteBtn);
-    el.append(h('div', { class: 'hero-info' }, h('div', {}, this.caption, this.count), ctl));
+    this.seek = h('input', { type: 'range', class: 'hero-seek', min: 0, max: 100, step: 0.1, value: 0, 'aria-label': 'موضع التشغيل', onInput: () => { if (this.vid && isFinite(this.vid.duration)) this.vid.currentTime = +this.seek.value; } });
+    this.tcur = h('span', { class: 'tm' }, '0:00'); this.ttot = h('span', { class: 'tm' }, '0:00');
+    this.vol = h('input', { type: 'range', class: 'hero-vol', min: 0, max: 1, step: 0.05, value: this.muted ? 0 : (this.volume == null ? 1 : this.volume), 'aria-label': 'مستوى الصوت', onInput: () => { this.volume = +this.vol.value; this.muted = this.volume === 0; $$('video', this.stage).forEach((v) => { v.volume = this.volume; v.muted = this.muted; }); setMute(); } });
+    const muteBtn = ibtn(this.muted ? 'mute' : 'volume', 'كتم/تشغيل الصوت', () => { this.muted = !this.muted; if (!this.muted && !(this.volume > 0)) this.volume = 1; this.vol.value = this.muted ? 0 : this.volume; $$('video', this.stage).forEach((v) => { v.muted = this.muted; v.volume = this.volume == null ? 1 : this.volume; }); setMute(); });
+    const setMute = () => muteBtn.replaceChildren(icon(this.muted ? 'mute' : 'volume', 17));
+    this.vrow = h('div', { class: 'hero-seekrow' }, this.tcur, this.seek, this.ttot);
+    this.arow = h('div', { class: 'hero-volrow' }, muteBtn, this.vol);
+    const ctl = h('div', { class: 'hero-ctl' }, ibtn('skipL', 'السابق', () => this.show(this.idx - 1)), playBtn, ibtn('skipR', 'التالي', () => this.show(this.idx + 1)), this.arow);
+    el.append(h('div', { class: 'hero-info' }, h('div', { class: 'hero-meta' }, this.caption, this.count), this.vrow, ctl));
     this.show(Math.min(this.idx, this.list.length - 1));
+  },
+  tick(v) {
+    if (v !== this.vid || !this.seek) return;
+    const d = isFinite(v.duration) ? v.duration : 0, t = v.currentTime || 0;
+    this.seek.max = d || 1; if (document.activeElement !== this.seek) this.seek.value = t;
+    rangeFill(this.seek); this.tcur.textContent = fmtClock(t); this.ttot.textContent = fmtClock(d);
   },
   toggle(b) {
     this.playing = !this.playing;
@@ -626,10 +638,15 @@ const Hero = {
       if (this.playing && L.length > 1) this.timer = setTimeout(() => this.show(this.idx + 1), Math.max(1, f.speed || 5) * 1000);
     } else {
       node = h('video', { class: 'slide', src: url, playsInline: true });
-      node.muted = this.muted; node.loop = L.length === 1;
+      node.muted = this.muted; node.volume = this.volume == null ? 1 : this.volume; node.loop = L.length === 1;
+      node.addEventListener('timeupdate', () => this.tick(node)); node.addEventListener('loadedmetadata', () => this.tick(node)); node.addEventListener('durationchange', () => this.tick(node));
       node.onended = () => { if (this.playing && L.length > 1) this.show(this.idx + 1); };
       if (this.playing) node.play().catch(() => { /* قد يمنع المتصفح التشغيل التلقائي */ });
     }
+    this.vid = it.type === 'video' ? node : null;
+    if (this.vrow) this.vrow.classList.toggle('off', !this.vid);
+    if (this.arow) this.arow.classList.toggle('off', !this.vid);
+    if (this.vid) this.tick(node); 
     this.stage.append(node);
     requestAnimationFrame(() => requestAnimationFrame(() => node.classList.add('in')));
     $$('.slide', this.stage).filter((n) => n !== node).forEach((n) => { n.classList.remove('in'); setTimeout(() => { if (n.tagName === 'VIDEO') n.pause(); n.remove(); }, 750); });
@@ -1199,7 +1216,7 @@ async function boot() {
   catch (e) { $('#app').append(empty('تعذّر فتح التخزين المحلي', 'تأكد أن المتصفح يسمح بتخزين بيانات الموقع (وأنك لا تستخدم وضع التصفح الخاص).')); return; }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   clearTimeout(wd);
-  shell(); Hero.init(); render(); Inbox.start();
+  shell(); if (typeof Clock !== 'undefined') Clock.init(); Hero.init(); render(); Inbox.start();
   setTimeout(() => { if (typeof legacyCheck === 'function') legacyCheck(); }, 900);
   const APPP = CAPP('App');
   if (NATIVE && APPP) APPP.addListener('backButton', () => {
