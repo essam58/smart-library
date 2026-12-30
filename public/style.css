@@ -536,3 +536,9 @@ input[type=range]:focus-visible{box-shadow:0 0 0 3px rgba(124,108,255,.45)}
 .soc-edit{display:flex;flex-direction:column;gap:8px;margin-top:12px}
 .soc-row{display:flex;align-items:center;gap:8px}.soc-row b{min-width:76px;font-size:13px}.soc-row input[type=text]{flex:1;min-width:0}
 .soc-row.add{margin-top:6px}
+
+/* عنصر الفيديو المصدر: يجب أن يبقى مرئياً وإلا يوقف Chrome/Electron تحديث إطاراته للرسم على اللوحة */
+.st-vsrc{position:fixed;left:8px;bottom:8px;width:72px;height:40px;object-fit:cover;border-radius:6px;opacity:1;pointer-events:none;z-index:2000;border:1px solid rgba(255,255,255,.3)}
+.st-canvas-wrap{position:relative}
+.st-vunder{grid-area:1/1;pointer-events:none;border-radius:6px;object-fit:fill;opacity:1}
+.st-canvas-wrap .st-canvas{grid-area:1/1;position:relative;z-index:1}

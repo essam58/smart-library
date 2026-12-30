@@ -92,7 +92,7 @@ class Session {
     } else {
       const v = document.createElement('video'); v.playsInline = true; v.preload = 'auto'; v.src = this.url;
       /* مهم على ويندوز/Electron: عنصر الفيديو الخارج من الصفحة قد يتجمّد بعد أول ثانية (فك الترميز بالعتاد لا يحدّث الإطارات) فنثبّته داخل الصفحة بحجم مجهري */
-      v.setAttribute('aria-hidden', 'true'); v.style.cssText = 'position:fixed;left:0;bottom:0;width:4px;height:4px;opacity:.02;pointer-events:none;z-index:-1'; document.body.appendChild(v);
+      v.setAttribute('aria-hidden', 'true'); v.className = 'st-vsrc'; document.body.appendChild(v);
       await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error('تعذّر فتح الفيديو')); });
       this.src = v; this.iw = v.videoWidth; this.ih = v.videoHeight;
     }
@@ -622,7 +622,9 @@ async function openStudio(item) {
   const cmpBtn = h('button', { class: 'cmp-btn', title: 'اضغط مع الاستمرار لرؤية الأصل' }, 'مقارنة بالأصل');
   const cmpSet = (v) => () => { ses.cmp = v; ses.dirty = true; cmpBtn.classList.toggle('on', v); };
   ['pointerdown'].forEach((ev) => cmpBtn.addEventListener(ev, cmpSet(true))); ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => cmpBtn.addEventListener(ev, cmpSet(false)));
-  const stage = h('div', { class: 'st-stage' }, ses.kind === 'image' ? cmpBtn : null, h('div', { class: 'st-canvas-wrap' }, canvas), vc);
+  const cwrap = h('div', { class: 'st-canvas-wrap' }, canvas);
+  if (ses.kind === 'video') { ses.src.className = 'st-vunder'; cwrap.prepend(ses.src); } // مرئي خلف اللوحة كي لا يجمّد المتصفح إطاراته
+  const stage = h('div', { class: 'st-stage' }, ses.kind === 'image' ? cmpBtn : null, cwrap, vc);
   const IMG0 = ses.kind === 'image';
   const saveMsg = h('span', { class: 'mut', style: { fontSize: '12.5px' } });
   const saveBar = h('div', { class: 'st-save' }, saveMsg, h('div', { class: 'row' },
@@ -673,6 +675,7 @@ async function openStudio(item) {
     if (hh > maxH) { hh = maxH; w = hh * ar; }
     const dpr = Math.min(ses.kind === 'video' ? 1.25 : 2, window.devicePixelRatio || 1);
     canvas.style.width = Math.round(w) + 'px'; canvas.style.height = Math.round(hh) + 'px';
+    if (ses.kind === 'video') { ses.src.style.width = canvas.style.width; ses.src.style.height = canvas.style.height; }
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(hh * dpr); ses.dirty = true;
   }
   window.addEventListener('resize', size);
