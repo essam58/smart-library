@@ -245,9 +245,7 @@ class Session {
     }
     if (fo.sharp && this.kind === 'image') FX.sharpen(ctx, W, H, fo.sharp);
     for (const r of this.regions) applyRegion(ctx, W, H, r);
-    this.drawStrokes(ctx, W, H);
-    this.drawStickers(ctx, W, H, ui);
-    this.drawTexts(ctx, W, H, ui);
+    this.drawOverlay(ctx, W, H, ui);
     if (this.frame.w > 0) { const t = this.frame.w / 100 * Math.min(W, H); ctx.save(); ctx.fillStyle = this.frame.color; ctx.fillRect(0, 0, W, t); ctx.fillRect(0, H - t, W, t); ctx.fillRect(0, 0, t, H); ctx.fillRect(W - t, 0, t, H); ctx.restore(); }
     if (ui) {
       ctx.save(); ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5; ctx.strokeStyle = '#22d3ee';
@@ -279,11 +277,28 @@ class Session {
       ctx.stroke(); ctx.restore();
     }
   }
-  drawStickers(ctx, W, H, ui) {
+  /** طبقة النص/الشعارات/الرسم: في الفيديو تُرسم مرة واحدة في لوحة جاهزة ثم تُنسخ لكل إطار (أخف بكثير من إعادة رسم الظل والنص 30 مرة في الثانية) */
+  drawOverlay(ctx, W, H, ui) {
+    const has = this.strokes.length || this.stickers.length || this.texts.length;
+    if (!has) return;
+    if (this.kind !== 'video') { this.drawStrokes(ctx, W, H); this.drawStickers(ctx, W, H, ui); this.drawTexts(ctx, W, H, ui); return; }
+    let sig;
+    try { sig = W + 'x' + H + JSON.stringify([this.texts, this.stickers, this.strokes.map((k) => [k.pts.length, k.color, k.size, k.alpha])]); } catch { sig = Math.random() + ''; }
+    if (!this._ov || this._ov.sig !== sig) {
+      const c = this._ov ? this._ov.c : document.createElement('canvas'); c.width = W; c.height = H;
+      const cx = c.getContext('2d'); cx.clearRect(0, 0, W, H);
+      this.drawStrokes(cx, W, H); this.drawStickers(cx, W, H, false); this.drawTexts(cx, W, H, false);
+      this._ov = { c, sig };
+    }
+    ctx.drawImage(this._ov.c, 0, 0);
+    if (ui && (this.sel >= 0 || this.ssel >= 0)) { this.drawStickers(ctx, W, H, true, true); this.drawTexts(ctx, W, H, true, true); }
+  }
+  drawStickers(ctx, W, H, ui, onlySel) {
     this.stickers.forEach((s, i) => {
+      if (onlySel && i !== this.ssel) return;
       const S = s.size * H;
       ctx.save(); ctx.translate(s.x * W, s.y * H); ctx.rotate(s.rot * Math.PI / 180);
-      if (s.kind === 'logo') {
+      if (onlySel) { /* المحتوى موجود في الطبقة المخزّنة */ } else if (s.kind === 'logo') {
         const im = this.logos.get(s.logoId);
         if (im) {
           ctx.globalAlpha = s.alpha == null ? 1 : s.alpha; const lw = S * s.aspect, lh = S;
@@ -315,13 +330,14 @@ class Session {
     return -1;
   }
   setFont(ctx, t, H) { ctx.font = `${t.bold ? '700' : '500'} ${Math.max(6, t.size * H)}px "${t.font}", Tahoma, sans-serif`; }
-  drawTexts(ctx, W, H, ui) {
+  drawTexts(ctx, W, H, ui, onlySel) {
     this.texts.forEach((t, i) => {
+      if (onlySel && i !== this.sel) return;
       ctx.save();
       this.setFont(ctx, t, H); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; if (t.alpha != null) ctx.globalAlpha = t.alpha;
       const fs = t.size * H, lines = String(t.text).split('\n');
       if (t.shadow) { ctx.shadowColor = 'rgba(0,0,0,.65)'; ctx.shadowBlur = fs * 0.15; ctx.shadowOffsetY = fs * 0.04; }
-      lines.forEach((ln, j) => {
+      if (!onlySel) lines.forEach((ln, j) => {
         const y = t.y * H + (j - (lines.length - 1) / 2) * fs * 1.2;
         if (t.stroke) { ctx.lineWidth = fs * 0.1; ctx.lineJoin = 'round'; ctx.strokeStyle = t.strokeColor; ctx.strokeText(ln, t.x * W, y); }
         ctx.fillStyle = t.color; ctx.fillText(ln, t.x * W, y);
@@ -653,14 +669,14 @@ async function openStudio(item) {
     const maxW = Math.max(180, stage.clientWidth - 24), maxH = Math.max(160, stage.clientHeight - (vc ? 80 : 24));
     const ar = ses.ow / ses.oh; let w = maxW, hh = w / ar;
     if (hh > maxH) { hh = maxH; w = hh * ar; }
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = Math.min(ses.kind === 'video' ? 1.25 : 2, window.devicePixelRatio || 1);
     canvas.style.width = Math.round(w) + 'px'; canvas.style.height = Math.round(hh) + 'px';
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(hh * dpr); ses.dirty = true;
   }
   window.addEventListener('resize', size);
   const loop = () => {
     if (!open) return;
-    if (ses.kind === 'video' || ses.dirty) { ses.draw(ctx, canvas.width, canvas.height, 'cover', true); ses.dirty = false; }
+    if (ses.kind === 'video' || ses.dirty) { try { ses.draw(ctx, canvas.width, canvas.height, 'cover', true); } catch (e) { if (!loop.warned) { loop.warned = 1; console.error('studio draw', e); } } ses.dirty = false; }
     requestAnimationFrame(loop);
   };
 
@@ -961,7 +977,8 @@ async function openStudio(item) {
     const w = h('div', { class: 'p-sec' });
     const fi = h('input', { type: 'file', accept: 'image/*', style: { display: 'none' }, onChange: () => { const f = fi.files[0]; fi.value = ''; if (f) addLogo(f); } });
     w.append(h('div', { class: 'note' }, 'أضف شعارك أو نصاً شفافاً فوق الصورة/الفيديو لحماية أعمالك. اسحب الشعار على المعاينة لتحريكه.'),
-      h('div', { class: 'row' }, btn('شعار من الجهاز', { cls: 'primary sm', ic: 'plus', onClick: () => fi.click() }),
+      h('div', { class: 'row' }, btn('شعار التطبيق', { cls: 'primary sm', ic: 'star', onClick: async () => { try { const r = await fetch('icon-512.png'); addLogo(await r.blob()); } catch { toast('تعذّر تحميل شعار التطبيق', 'bad'); } } }),
+        btn('شعار من الجهاز', { cls: 'sm', ic: 'plus', onClick: () => fi.click() }),
         btn('شعار من المكتبة', { cls: 'sm', ic: 'image', onClick: () => {
           const imgs = mediaItems().filter((i) => i.type === 'image' && i.id !== item.id); if (!imgs.length) { toast('لا توجد صور أخرى في المكتبة', 'info'); return; }
           const mm = modal('اختر الشعار', h('div', { class: 'grid' }, imgs.map((it) => h('div', { class: 'card' }, h('div', { class: 'thumb', onClick: () => { mm.close(); addLogo(it.blob); } }, h('img', { src: it.thumb, alt: it.name, loading: 'lazy' })), h('div', { class: 'cbody' }, h('div', { class: 'cname' }, baseName(it.name)))))), {});
