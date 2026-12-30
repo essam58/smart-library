@@ -1188,6 +1188,8 @@ function videoControls(ses) {
   v.muted = true;
   v.addEventListener('play', () => pb.replaceChildren(icon('pause', 17)));
   v.addEventListener('pause', () => pb.replaceChildren(icon('play', 17)));
+  const upT = () => { time.textContent = `${fmtDur(v.currentTime)} / ${fmtDur(v.duration)}`; };
+  ['loadedmetadata', 'durationchange', 'seeked'].forEach((ev) => v.addEventListener(ev, upT)); upT();
   v.addEventListener('timeupdate', () => { if (ses.trim && !v.paused && v.currentTime >= ses.trim.b) { v.pause(); v.currentTime = ses.trim.a; } if (isFinite(v.duration) && v.duration) seek.value = Math.round((v.currentTime / v.duration) * 1000); time.textContent = `${fmtDur(v.currentTime)} / ${fmtDur(v.duration)}`; });
   return h('div', { class: 'vctl' }, pb, seek, time, mb);
 }

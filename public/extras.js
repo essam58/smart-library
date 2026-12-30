@@ -139,3 +139,16 @@ function openSocialPanel() {
   };
   draw(); const m = modal('مواقع التواصل', box, { onClose: () => Hero.refresh(true) }); return m;
 }
+
+/* ---------- تشخيص أخطاء الفيديو: يُظهر سبب العطل بدل الصمت ---------- */
+(function () {
+  const NAMES = { 1: 'أُلغي التحميل', 2: 'خطأ في الشبكة/القراءة', 3: 'تعذّر فك الترميز (الترميز غير مدعوم على هذا الجهاز)', 4: 'صيغة الفيديو غير مدعومة' };
+  let last = 0;
+  document.addEventListener('error', (e) => {
+    const v = e.target; if (!v || v.tagName !== 'VIDEO' || !v.error) return;
+    window.__videoErrors = (window.__videoErrors || []).concat([{ code: v.error.code, msg: v.error.message, src: String(v.currentSrc || v.src).slice(0, 40), t: Date.now() }]).slice(-10);
+    if (Date.now() - last < 6000) return; last = Date.now();
+    if (typeof toast === 'function') toast('تعذّر تشغيل الفيديو: ' + (NAMES[v.error.code] || ('رمز ' + v.error.code)) + (v.error.message ? ' — ' + v.error.message : ''), 'bad', 9000);
+  }, true);
+  window.addEventListener('unhandledrejection', (e) => { const m = String((e.reason && e.reason.message) || e.reason || ''); if (/video|media|record|codec|play/i.test(m) && typeof toast === 'function') toast('خطأ في الوسائط: ' + m.slice(0, 140), 'bad', 9000); });
+})();
