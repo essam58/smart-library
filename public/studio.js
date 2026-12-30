@@ -91,6 +91,8 @@ class Session {
       this.src = i; this.iw = i.naturalWidth; this.ih = i.naturalHeight;
     } else {
       const v = document.createElement('video'); v.playsInline = true; v.preload = 'auto'; v.src = this.url;
+      /* مهم على ويندوز/Electron: عنصر الفيديو الخارج من الصفحة قد يتجمّد بعد أول ثانية (فك الترميز بالعتاد لا يحدّث الإطارات) فنثبّته داخل الصفحة بحجم مجهري */
+      v.setAttribute('aria-hidden', 'true'); v.style.cssText = 'position:fixed;left:0;bottom:0;width:4px;height:4px;opacity:.02;pointer-events:none;z-index:-1'; document.body.appendChild(v);
       await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error('تعذّر فتح الفيديو')); });
       this.src = v; this.iw = v.videoWidth; this.ih = v.videoHeight;
     }
@@ -364,7 +366,7 @@ class Session {
     return -1;
   }
   stopPrev() { if (this.prev) { try { this.prev.stop(); } catch { /* */ } this.prev = null; } }
-  dispose() { this.stopPrev(); if (this.ac) { try { this.ac.close(); } catch { /* */ } } if (this.kind === 'video' && this.src) this.src.pause(); URL.revokeObjectURL(this.url); if (this.bgUrl) URL.revokeObjectURL(this.bgUrl); }
+  dispose() { this.stopPrev(); if (this.ac) { try { this.ac.close(); } catch { /* */ } } if (this.kind === 'video' && this.src) { this.src.pause(); if (this.src.parentNode) this.src.remove(); } URL.revokeObjectURL(this.url); if (this.bgUrl) URL.revokeObjectURL(this.bgUrl); }
 }
 
 /* ---------------- التصدير (صورة / فيديو) ---------------- */
