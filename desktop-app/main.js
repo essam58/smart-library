@@ -6,6 +6,8 @@ const path = require('path'), http = require('http');
 process.on('uncaughtException', (e) => console.error('خطأ غير متوقع:', e && e.message));
 const PORT = Number(process.env.SL_PORT) || 38417;
 process.env.PORT = String(PORT);
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
 process.env.HOST = '127.0.0.1';
 process.env.INBOX_DIR = path.join(app.getPath('userData'), 'inbox');
 
@@ -30,7 +32,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); } else {
     ses.setPermissionRequestHandler((wc, perm, cb) => cb(allow.has(perm)));
     ses.setPermissionCheckHandler((wc, perm) => allow.has(perm));
     win = new BrowserWindow({ width: 1280, height: 860, minWidth: 380, minHeight: 560, backgroundColor: '#0b0d17', autoHideMenuBar: true, title: 'مكتبتي الذكية',
-      icon: path.join(__dirname, 'build', 'icon.png'), webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
+      icon: path.join(__dirname, 'build', 'icon.png'), webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
     win.setMenuBarVisibility(false);
     const origin = 'http://127.0.0.1:' + PORT;
     win.webContents.setWindowOpenHandler(({ url }) => { if (!url.startsWith(origin) && /^https?:/.test(url)) shell.openExternal(url); return { action: url.startsWith(origin) ? 'allow' : 'deny' }; });
