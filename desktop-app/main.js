@@ -8,6 +8,7 @@ const PORT = Number(process.env.SL_PORT) || 38417;
 process.env.PORT = String(PORT);
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-accelerated-video-decode'); // فك ترميز برمجي: يتجنب تجمّد الإطارات مع بعض بطاقات الرسوم على ويندوز
 process.env.HOST = '127.0.0.1';
 process.env.INBOX_DIR = path.join(app.getPath('userData'), 'inbox');
 
