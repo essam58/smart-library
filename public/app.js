@@ -565,7 +565,7 @@ function folderOf(id) {
 /* ---------------- لوحة العرض التلقائي ---------------- */
 const Hero = {
   el: null, tab: 'fav-img', manual: false, idx: 0, timer: null, urls: new Map(), playing: true, muted: true, list: [], sig: '', stage: null,
-  init() { this.box = h('section', { class: 'hero' }); this.bar = h('div', { class: 'hero-tabs' }); this.el = h('div', { class: 'hero-wrap' }, this.box, this.bar); setInterval(() => { if (S.view === 'library') this.refresh(); }, 30000); },
+  init() { this.box = h('section', { class: 'hero' }); this.bar = h('div', { class: 'hero-tabs' }); this.el = h('div', { class: 'hero-wrap' }, this.box, this.bar); setInterval(() => { if (S.view === 'library' && !document.querySelector('.modal-back')) this.refresh(); }, 30000); },
   url(it) { if (!this.urls.has(it.id)) this.urls.set(it.id, URL.createObjectURL(it.blob)); return this.urls.get(it.id); },
   listFor(f) { return f.itemIds.map((id) => S.items.find((i) => i.id === id)).filter((i) => i && (f.type === 'mixed' ? i.type !== 'doc' : i.type === f.type)); },
   suspend() { clearTimeout(this.timer); this.sig = ''; if (this.stage) $$('video', this.stage).forEach((v) => v.pause()); },

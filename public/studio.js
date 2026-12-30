@@ -99,6 +99,7 @@ class Session {
   }
   get ow() { return this.rot % 2 ? this.ih : this.iw; }
   get oh() { return this.rot % 2 ? this.iw : this.ih; }
+  filterIsDefault() { const f = this.f; return f.brightness === 100 && f.contrast === 100 && f.saturate === 100 && !f.grayscale && !f.sepia && !f.hue && !f.blur; }
   filterStr() {
     const f = this.f;
     return `brightness(${f.brightness}%) contrast(${f.contrast}%) saturate(${f.saturate}%) grayscale(${f.grayscale}%) sepia(${f.sepia}%) hue-rotate(${f.hue}deg) blur(${f.blur}px)`;
@@ -232,7 +233,7 @@ class Session {
       ctx.save(); ctx.filter = `${this.filterStr()} blur(${Math.max(W, H) * 0.02 / sc}px)`;
       ctx.scale(1.12, 1.12); try { ctx.drawImage(this.orig, -this.iw / 2, -this.ih / 2, this.iw, this.ih); } catch { /* */ } ctx.restore();
     }
-    if (HAS_FILTER && !this.cmp) ctx.filter = this.filterStr();
+    if (HAS_FILTER && !this.cmp && !this.filterIsDefault()) ctx.filter = this.filterStr();
     if (this.bg.shadow > 0 && this.alpha && !this.cmp) { ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = Math.max(W, H) * 0.035 * this.bg.shadow / 100; ctx.shadowOffsetY = Math.max(W, H) * 0.012 * this.bg.shadow / 100; }
     try { ctx.drawImage(this.cmp && this.orig ? this.orig : this.src, -this.iw / 2, -this.ih / 2, this.iw, this.ih); } catch { /* الإطار غير جاهز بعد */ }
     ctx.restore();
@@ -607,6 +608,7 @@ function exportUI(ses, opts = {}) {
 
 /* ---------------- نافذة الاستوديو ---------------- */
 async function openStudio(item) {
+  if (typeof Hero !== 'undefined' && Hero.suspend) Hero.suspend();
   const ses = new Session(item);
   try { await ses.load(); } catch (e) { toast(e.message || 'تعذّر فتح العنصر', 'bad'); ses.dispose(); return; }
   let tab = 'filters', open = true;
@@ -676,7 +678,8 @@ async function openStudio(item) {
     const dpr = Math.min(ses.kind === 'video' ? 1.25 : 2, window.devicePixelRatio || 1);
     canvas.style.width = Math.round(w) + 'px'; canvas.style.height = Math.round(hh) + 'px';
     if (ses.kind === 'video') { ses.src.style.width = canvas.style.width; ses.src.style.height = canvas.style.height; }
-    canvas.width = Math.round(w * dpr); canvas.height = Math.round(hh * dpr); ses.dirty = true;
+    let cw = Math.round(w * dpr), ch = Math.round(hh * dpr); if (ses.kind === 'video') { const k = Math.min(1, 1100 / Math.max(cw, ch)); cw = Math.round(cw * k); ch = Math.round(ch * k); }
+    canvas.width = cw; canvas.height = ch; ses.dirty = true;
   }
   window.addEventListener('resize', size);
   const loop = () => {
@@ -970,19 +973,19 @@ async function openStudio(item) {
   }
   /* ---- علامة مائية (شعار أو نص) ---- */
   function addLogo(blob) {
-    const url = URL.createObjectURL(blob), im = new Image();
+    const url = typeof blob === 'string' ? blob : URL.createObjectURL(blob), im = new Image();
     im.onload = () => {
       const id = 'lg' + uid(); ses.logos.set(id, im);
       ses.stickers.push({ kind: 'logo', logoId: id, aspect: im.naturalWidth / im.naturalHeight, x: 0.84, y: 0.9, size: 0.12, rot: 0, alpha: 0.75, tile: false });
       ses.ssel = ses.stickers.length - 1; ses.dirty = true; renderPanel();
     };
-    im.onerror = () => toast('تعذّر قراءة الصورة', 'bad'); im.src = url;
+    im.onerror = () => toast('تعذّر قراءة الصورة', 'bad'); im.decoding = 'sync'; im.src = url;
   }
   function panelMark() {
     const w = h('div', { class: 'p-sec' });
     const fi = h('input', { type: 'file', accept: 'image/*', style: { display: 'none' }, onChange: () => { const f = fi.files[0]; fi.value = ''; if (f) addLogo(f); } });
     w.append(h('div', { class: 'note' }, 'أضف شعارك أو نصاً شفافاً فوق الصورة/الفيديو لحماية أعمالك. اسحب الشعار على المعاينة لتحريكه.'),
-      h('div', { class: 'row' }, btn('شعار التطبيق', { cls: 'primary sm', ic: 'star', onClick: async () => { try { const r = await fetch('icon-512.png'); addLogo(await r.blob()); } catch { toast('تعذّر تحميل شعار التطبيق', 'bad'); } } }),
+      h('div', { class: 'row' }, btn('شعار التطبيق', { cls: 'primary sm', ic: 'star', onClick: () => addLogo(new URL('icon-512.png', document.baseURI).href) }),
         btn('شعار من الجهاز', { cls: 'sm', ic: 'plus', onClick: () => fi.click() }),
         btn('شعار من المكتبة', { cls: 'sm', ic: 'image', onClick: () => {
           const imgs = mediaItems().filter((i) => i.type === 'image' && i.id !== item.id); if (!imgs.length) { toast('لا توجد صور أخرى في المكتبة', 'info'); return; }
