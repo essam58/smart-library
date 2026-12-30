@@ -513,6 +513,7 @@ async function saveCopyToLibrary(blob, ses, suffix = ' (معدّل)') {
   const ext = blob.type.includes('mp4') ? 'mp4' : blob.type.includes('webm') ? 'webm' : blob.type.includes('png') ? 'png' : blob.type.includes('webp') ? 'webp' : 'jpg';
   const it = await ingest(blob, base + suffix + '.' + ext, ses.item.src || '', ses.item.title || '', ses.item.place || null);
   if (it.auto && ses.item.cats.length) { it.cats = [...ses.item.cats]; await DB.put('items', it); }
+  try { render(); if (typeof Hero !== 'undefined' && Hero.refresh) Hero.refresh(true); } catch { /* */ }
   return it;
 }
 
@@ -635,7 +636,7 @@ async function openStudio(item) {
     btn('تنزيل', { ic: 'download', onClick: () => saveFlow({ dest: 'download' }) }),
     btn('خيارات الحفظ', { ic: 'gear', onClick: () => openSaveDialog() })));
   const body = h('div', { class: 'studio' }, stage, h('div', { class: 'st-side' }, tabsEl, panel, saveBar));
-  const m = modal('استوديو التحرير — ' + item.name, body, { full: true, noBackClose: true, onClose: () => { open = false; window.removeEventListener('resize', size); ses.dispose(); } });
+  const m = modal('استوديو التحرير — ' + item.name, body, { full: true, noBackClose: true, onClose: () => { open = false; window.removeEventListener('resize', size); ses.dispose(); try { render(); } catch { /* */ } } });
 
   /** الحفظ الموحّد للصورة والفيديو: على الأصل / نسخة جديدة / تنزيل فقط */
   async function saveFlow(o) {
