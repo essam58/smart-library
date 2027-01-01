@@ -978,7 +978,13 @@ function viewSchedule(root) {
   if (S.schedMode === 'day') {
     const list = tasksFor(ref), rk = dayKey(ref);
     if (S.tasks.length && !list.length) root.append(empty('لا مهام في هذا اليوم', 'أضف مهمة جديدة أو اعرض «أسبوع كامل».'));
-    root.append(h('div', { class: 'tasks' }, list.map((t) => taskRow(t, rk))));
+    const seen = new Set(), rows = [];
+    list.forEach((t) => {
+      if (!t.src) { rows.push(taskRow(t, rk)); return; }
+      if (seen.has(t.src.id)) return; seen.add(t.src.id);
+      rows.push(taskGroup(t.src, list.filter((x) => x.src === t.src), rk));
+    });
+    root.append(h('div', { class: 'tasks' }, rows));
   } else {
     root.append(h('div', { class: 'week' }, week.map((d) => {
       const k = dayKey(d), p = dayPct(d), isT = k === tk;
@@ -1003,6 +1009,32 @@ function taskRow(t, k) {
     ibtn('edit', 'تعديل', () => openTaskEditor(t.src || t)),
     ibtn('trash', 'حذف المهمة', async () => { if (!confirm('حذف هذه المهمة؟')) return; S.tasks = S.tasks.filter((x) => x.id !== (t.src || t).id); await save('tasks'); render(); }, 'danger'));
   return row;
+}
+/** مهمة متكررة خلال اليوم: صف واحد يلخّص كل المرات، وقائمة منسدلة بالمرات عند الضغط */
+function taskGroup(src, occs, k) {
+  const it = S.items.find((i) => i.id === src.itemId); if (!it) return h('div');
+  S.occOpen = S.occOpen || {};
+  const open = !!S.occOpen[src.id + k], doneN = occs.filter((o) => getProg(k, o.id).done).length;
+  const secs = occs.reduce((s, o) => s + getProg(k, o.id).seconds, 0), pct = clamp(doneN / occs.length, 0, 1);
+  const next = occs.find((o) => !getProg(k, o.id).done);
+  const head = h('div', { class: 'task grp' + (doneN === occs.length ? ' done' : ''), onClick: () => { S.occOpen[src.id + k] = !open; render(); } },
+    h('img', { src: it.thumb, alt: '' }),
+    h('div', { class: 'tm' }, h('div', { class: 'tn' }, it.name),
+      h('div', { class: 'mut', style: { fontSize: '12.5px' } }, `🕒 ${occs[0].time} → ${occs[occs.length - 1].time} • كل ${src.slots.every} د • الهدف ${src.goal} د لكل مرة`),
+      h('div', { class: 'mut rep', style: { fontSize: '12px' } }, '🔁 ', h('span', {}, `تتكرر ${occs.length} مرة • أُنجز ${doneN} • ${Math.floor(secs / 60)} د`), next ? h('span', {}, ` • التالية ${next.time}`) : null),
+      h('div', { class: 'bar' }, h('i', { style: { width: Math.round(pct * 100) + '%' } }))),
+    ibtn('edit', 'تعديل', (e) => { e.stopPropagation(); openTaskEditor(src); }),
+    ibtn('trash', 'حذف المهمة', async (e) => { e.stopPropagation(); if (!confirm('حذف هذه المهمة وكل تكراراتها؟')) return; S.tasks = S.tasks.filter((x) => x.id !== src.id); await save('tasks'); render(); }, 'danger'),
+    h('span', { class: 'grp-chev' + (open ? ' open' : ''), title: open ? 'إخفاء المرات' : 'عرض المرات' }, icon('chevron', 18)));
+  const box = h('div', { class: 'grp-box' }, head);
+  if (open) box.append(h('div', { class: 'occ-list' }, occs.map((o) => {
+    const p = getProg(k, o.id);
+    return h('div', { class: 'occ' + (p.done ? ' done' : '') },
+      h('b', { dir: 'ltr' }, o.time), h('span', { class: 'mut' }, `المرة ${o.occ} • ${Math.floor(p.seconds / 60)} د`),
+      h('span', { class: 'sp' }), ibtn('play', 'تشغيل', () => openPlayer(o, k)),
+      h('button', { class: 'icon-btn' + (p.done ? ' on' : ''), title: 'تم الإنجاز', onClick: () => { setProg(k, o.id, { done: !p.done }); render(); } }, icon('check', 16)));
+  })));
+  return box;
 }
 function openTaskEditor(task) {
   if (!S.items.length) { toast('أضف عناصر إلى الأرشيف أولاً', 'warn'); return; }

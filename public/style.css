@@ -568,3 +568,13 @@ input[type=range]:focus-visible{box-shadow:0 0 0 3px rgba(124,108,255,.45)}
   .studio.tx{grid-template-rows:26vh 1fr}
   .st-save .row{flex-wrap:wrap;gap:6px}.st-save .btn{padding:8px 10px;font-size:13px}
 }
+
+/* مهمة متكررة خلال اليوم: صف واحد + قائمة منسدلة */
+.grp-box{display:flex;flex-direction:column;gap:6px}
+.task.grp{cursor:pointer}
+.grp-chev{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;border:1px solid var(--line);transition:transform .2s}
+.grp-chev.open{transform:rotate(180deg);background:rgba(124,108,255,.2)}
+.occ-list{display:flex;flex-direction:column;gap:6px;margin-inline:18px;padding:8px;border-radius:14px;background:rgba(255,255,255,.03);border:1px solid var(--line);max-height:46vh;overflow:auto}
+.occ{display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:10px;background:rgba(255,255,255,.04)}
+.occ.done{opacity:.6}.occ.done b{text-decoration:line-through}
+.occ b{min-width:52px;font-variant-numeric:tabular-nums}.occ .sp{flex:1}
