@@ -913,7 +913,24 @@ function repeatText(t) {
   if (r === 'weekly') return 'أسبوعياً: ' + WEEK_ORDER.filter((d) => (t.days && t.days.length ? t.days : [parseKey(t.date).getDay()]).includes(d)).map((d) => DAYS[d]).join('، ') + end;
   return 'شهرياً، يوم: ' + parseKey(t.date).getDate() + end;
 }
-const tasksFor = (d) => S.tasks.filter((t) => occursOn(t, d)).sort((a, b) => (a.time || '99').localeCompare(b.time || '99'));
+const hm2min = (s) => { const m = /^(\d{1,2}):(\d{2})$/.exec(s || ''); return m ? (+m[1]) * 60 + (+m[2]) : null; };
+const min2hm = (n) => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
+/** أوقات تكرار المهمة خلال اليوم: من البداية إلى النهاية بفاصل ثابت (حد أقصى 96 مرة) */
+function slotTimes(t) {
+  const s = t.slots; if (!s || !s.on) return [];
+  const a = hm2min(s.from), b = hm2min(s.to), e = Math.max(1, Math.floor(+s.every || 0)); if (a === null || b === null || !e || b < a) return [];
+  const out = []; for (let m = a; m <= b && out.length < 96; m += e) out.push(min2hm(m)); return out;
+}
+/** مهام اليوم: المهمة المتكررة خلال اليوم تُفرَّد إلى مرات مستقلة، لكل مرة تقدّمها وإنجازها */
+function tasksFor(d) {
+  const out = [];
+  S.tasks.filter((t) => occursOn(t, d)).forEach((t) => {
+    const sl = slotTimes(t);
+    if (!sl.length) { out.push(t); return; }
+    sl.forEach((tm, i) => out.push(Object.assign({}, t, { id: t.id + '@' + tm, time: tm, src: t, occ: i + 1, occN: sl.length })));
+  });
+  return out.sort((a, b) => (a.time || '99').localeCompare(b.time || '99'));
+}
 const getProg = (k, id) => (S.progress[k] && S.progress[k][id]) || { seconds: 0, done: false };
 function setProg(k, id, patch) {
   S.progress[k] = S.progress[k] || {};
@@ -966,8 +983,8 @@ function viewSchedule(root) {
     root.append(h('div', { class: 'week' }, week.map((d) => {
       const k = dayKey(d), p = dayPct(d), isT = k === tk;
       return h('div', { class: 'wcol' + (isT ? ' today' : '') }, h('h4', {}, h('span', {}, h('span', {}, DAYS[d.getDay()]), ' ' + d.getDate()), h('span', { class: 'mut' }, p === null ? '' : p + '%')),
-        tasksFor(d).map((t) => {
-          const it = S.items.find((i) => i.id === t.itemId); const done = getProg(k, t.id).done;
+        tasksFor(d).filter((t) => !t.src || t.occ === 1).map((t) => {
+          const it = S.items.find((i) => i.id === t.itemId); const done = t.src ? tasksFor(d).filter((x) => x.src === t.src).every((x) => getProg(k, x.id).done) : getProg(k, t.id).done;
           return h('div', { class: 'wt' + (done ? ' done' : ''), title: 'تشغيل', onClick: () => openPlayer(t, k) }, icon(it && it.type === 'video' ? 'video' : 'image', 14), h('span', {}, (t.time ? t.time + ' ' : '') + (it ? it.name : '؟')));
         }));
     })));
@@ -979,17 +996,17 @@ function taskRow(t, k) {
   const row = h('div', { class: 'task' + (p.done ? ' done' : '') },
     h('img', { src: it.thumb, alt: '' }),
     h('div', { class: 'tm' }, h('div', { class: 'tn' }, it.name), h('div', { class: 'mut', style: { fontSize: '12.5px' } }, `${t.time ? '🕒 ' + t.time + ' • ' : ''}الهدف ${t.goal} د • ${Math.floor(p.seconds / 60)} د مُنجزة${t.note ? ' • ' + t.note : ''}`),
-      h('div', { class: 'mut rep', style: { fontSize: '12px' } }, '🔁 ', h('span', {}, repeatText(t))),
+      h('div', { class: 'mut rep', style: { fontSize: '12px' } }, '🔁 ', h('span', {}, repeatText(t.src || t)), t.src ? h('span', {}, ` • المرة ${t.occ} من ${t.occN} (كل ${t.src.slots.every} د)`) : null),
       h('div', { class: 'bar' }, h('i', { style: { width: Math.round(pct * 100) + '%' } }))),
     ibtn('play', 'تشغيل', () => openPlayer(t, k)),
     h('button', { class: 'icon-btn' + (p.done ? ' on' : ''), title: 'تم الإنجاز', onClick: () => { setProg(k, t.id, { done: !p.done }); render(); } }, icon('check', 17)),
-    ibtn('edit', 'تعديل', () => openTaskEditor(t)),
-    ibtn('trash', 'حذف المهمة', async () => { if (!confirm('حذف هذه المهمة؟')) return; S.tasks = S.tasks.filter((x) => x.id !== t.id); await save('tasks'); render(); }, 'danger'));
+    ibtn('edit', 'تعديل', () => openTaskEditor(t.src || t)),
+    ibtn('trash', 'حذف المهمة', async () => { if (!confirm('حذف هذه المهمة؟')) return; S.tasks = S.tasks.filter((x) => x.id !== (t.src || t).id); await save('tasks'); render(); }, 'danger'));
   return row;
 }
 function openTaskEditor(task) {
   if (!S.items.length) { toast('أضف عناصر إلى الأرشيف أولاً', 'warn'); return; }
-  const base = task ? { ...task, days: [...(task.days || [])] } : { id: 'tk_' + uid(), itemId: mediaItems()[0] && mediaItems()[0].id, days: [], time: '', goal: 5, note: '' };
+  const base = task ? { ...task, days: [...(task.days || [])], slots: Object.assign({ on: false, from: '09:30', to: '15:30', every: 15 }, task.slots || {}) } : { id: 'tk_' + uid(), itemId: mediaItems()[0] && mediaItems()[0].id, days: [], time: '', goal: 5, note: '', slots: { on: false, from: '09:30', to: '15:30', every: 15 } };
   const t = base;
   if (!t.date) { // مهمة جديدة أو قديمة (أسبوعية) ◂ نحوّلها إلى النموذج الجديد
     t.repeat = task ? 'weekly' : 'none';
@@ -1002,6 +1019,20 @@ function openTaskEditor(task) {
   const note = h('input', { type: 'text', value: t.note, placeholder: 'ملاحظة (اختياري)', onInput: () => { t.note = note.value.slice(0, 80); } });
   const date = h('input', { type: 'date', value: t.date, onChange: () => { if (date.value) { t.date = date.value; if (t.repeat === 'weekly' && !t.days.length) drawRep(); } } });
   const until = h('input', { type: 'date', value: t.until || '', onChange: () => { t.until = until.value || ''; } });
+  const slotBox = h('div', {});
+  const drawSlots = () => {
+    const s = t.slots, on = h('input', { type: 'checkbox', checked: !!s.on, onChange: () => { s.on = on.checked; drawSlots(); } });
+    const from = h('input', { type: 'time', value: s.from, onChange: () => { s.from = from.value; drawSlots(); } }), to = h('input', { type: 'time', value: s.to, onChange: () => { s.to = to.value; drawSlots(); } });
+    const ev = h('input', { type: 'number', min: 1, max: 720, value: s.every, onChange: () => { s.every = clamp(+ev.value || 1, 1, 720); drawSlots(); } });
+    const n = slotTimes(t), parts = [h('label', { class: 'chk' }, on, 'تكرار المهمة خلال اليوم بفاصل زمني')];
+    if (s.on) {
+      parts.push(h('div', { class: 'row', style: { marginTop: '8px' } }, h('div', { class: 'field' }, h('span', {}, 'من الساعة'), from), h('div', { class: 'field' }, h('span', {}, 'إلى الساعة'), to)),
+        h('div', { class: 'field' }, h('span', {}, 'الفاصل (دقائق)'), h('div', { class: 'chips' }, [5, 10, 15, 20, 30, 45, 60, 90].map((v) => h('button', { class: 'chip' + (+s.every === v ? ' on' : ''), onClick: () => { s.every = v; drawSlots(); } }, v + ' د')), ev)),
+        h('p', { class: n.length ? 'mut' : 'mut warn', style: { fontSize: '12.5px', margin: '6px 0 0' } }, n.length ? `ستظهر ${n.length} مرة يومياً: ${n.slice(0, 4).join('، ')}${n.length > 4 ? ' … ' + n[n.length - 1] : ''} (لكل مرة تقدّمها وإنجازها).` : 'وقت النهاية يجب أن يكون بعد وقت البداية.'));
+    }
+    slotBox.replaceChildren(...parts);
+  };
+  drawSlots();
   const repBox = h('div', {});
   const drawRep = () => {
     const seg = h('div', { class: 'seg', style: { margin: '0 0 8px' } }, REPEATS.map(([v, l]) => h('button', { class: t.repeat === v ? 'on' : '', onClick: () => { t.repeat = v; drawRep(); } }, l)));
@@ -1020,9 +1051,11 @@ function openTaskEditor(task) {
     h('div', { class: 'field' }, h('span', {}, 'التاريخ'), date),
     h('div', { class: 'field' }, h('span', {}, 'التكرار'), repBox),
     h('div', { class: 'row' }, h('div', { class: 'field' }, h('span', {}, 'الوقت (اختياري)'), time), h('div', { class: 'field' }, h('span', {}, 'المدة المستهدفة (دقائق)'), goal)),
+    h('div', { class: 'field' }, slotBox),
     h('div', { class: 'field' }, h('span', {}, 'ملاحظة'), note),
     btn('حفظ', { cls: 'primary', onClick: async () => {
       if (!t.date) { toast('اختر التاريخ', 'warn'); return; }
+      if (t.slots.on && !slotTimes(t).length) { toast('أوقات التكرار خلال اليوم غير صحيحة', 'warn'); return; }
       if (t.until && t.until < t.date) { toast('تاريخ نهاية التكرار قبل تاريخ البدء', 'warn'); return; }
       if (t.repeat !== 'weekly') t.days = []; else if (!t.days.length) t.days = [parseKey(t.date).getDay()];
       if (t.repeat === 'none') t.until = '';

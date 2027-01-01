@@ -152,3 +152,40 @@ function openSocialPanel() {
   }, true);
   window.addEventListener('unhandledrejection', (e) => { const m = String((e.reason && e.reason.message) || e.reason || ''); if (/video|media|record|codec|play/i.test(m) && typeof toast === 'function') toast('خطأ في الوسائط: ' + m.slice(0, 140), 'bad', 9000); });
 })();
+
+/* ---------- منتقي الوسائط: ثلاثة أعمدة بنمط البطاقات العمودية مع علامة اختيار ---------- */
+function mediaPicker(o) {
+  const items = o.items || [], multi = !!o.multi, sel = new Map();
+  (o.selected || []).forEach((id) => { const it = items.find((x) => x.id === id); if (it) sel.set(id, it); });
+  const used = new Set(o.used || []);
+  const count = h('span', {});
+  const tiles = new Map();
+  const ok = btn('', { cls: 'primary', ic: 'check' });
+  const refreshAll = () => {
+    tiles.forEach((t, id) => { const on = sel.has(id); t.classList.toggle('picked', on); const ck = t.querySelector('.pk-check'); ck.textContent = on ? (multi ? String([...sel.keys()].indexOf(id) + 1) : '✓') : ''; });
+    ok.replaceChildren(icon('check', 16), multi ? ` تم (${sel.size})` : ' تم');
+    ok.disabled = multi && !sel.size;
+  };
+  const tile = (it) => {
+    const ext = extOf(it.name).toUpperCase();
+    const el = h('div', { class: 'reel pk', onClick: () => {
+      if (!multi) { sel.clear(); sel.set(it.id, it); mm.close(); o.onDone([it]); return; }
+      if (sel.has(it.id)) sel.delete(it.id); else if (!o.max || sel.size < o.max) sel.set(it.id, it); else toast('الحد الأقصى ' + o.max + ' صور', 'info');
+      refreshAll();
+    } },
+      h('img', { src: it.thumb, alt: it.name, loading: 'lazy' }),
+      it.type === 'video' ? h('span', { class: 'rl-play' }, icon('play', 16)) : null,
+      h('span', { class: 'pk-check' }),
+      used.has(it.id) ? h('span', { class: 'pk-used' }, 'مستخدمة') : null,
+      h('div', { class: 'rl-info' }, h('div', { class: 'rl-title', dir: 'auto' }, baseName(it.name)),
+        h('div', { class: 'rl-meta' }, it.type === 'video' ? h('span', { dir: 'ltr' }, fmtDur(it.dur)) : h('span', { dir: 'ltr' }, it.w ? `${it.w}×${it.h}` : ext))));
+    tiles.set(it.id, el); return el;
+  };
+  const head = h('div', { class: 'pk-head' }, h('span', { class: 'mut' }, o.hint || (multi ? 'اضغط على الصور لاختيارها — الرقم يدل على ترتيب الوضع.' : 'اضغط على العنصر لاختياره.')),
+    multi ? h('span', { class: 'row' }, btn('تحديد الكل', { cls: 'sm', onClick: () => { items.slice(0, o.max || items.length).forEach((it) => sel.set(it.id, it)); refreshAll(); } }),
+      btn('مسح', { cls: 'sm', onClick: () => { sel.clear(); refreshAll(); } })) : null);
+  ok.addEventListener('click', () => { const r = [...sel.values()]; mm.close(); o.onDone(r); });
+  const body = h('div', { class: 'pk-wrap' }, head, h('div', { class: 'grid reels pk-grid' }, items.map(tile)), multi ? h('div', { class: 'pk-foot' }, ok) : null);
+  const mm = modal(o.title || 'اختر', body, { wide: true });
+  refreshAll(); return mm;
+}

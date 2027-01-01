@@ -782,7 +782,7 @@ async function openStudio(item) {
   ].filter(Boolean);
   const groupOf = (k) => GROUPS.find((g) => g[2].some((t) => t[0] === k)) || GROUPS[0];
   function setTab(k) {
-    tab = k; ses.stopPrev(); if (k !== 'text') ses.sel = -1; if (k !== 'stickers' && k !== 'mark') ses.ssel = -1; ses.cursor = null; ses.dirty = true;
+    tab = k; body.classList.toggle('tx', k === 'text'); ses.stopPrev(); if (k !== 'text') ses.sel = -1; if (k !== 'stickers' && k !== 'mark') ses.ssel = -1; ses.cursor = null; ses.dirty = true;
     if (k !== 'crop') ses.crop = null;
     if (k === 'crop' || k === 'cutout') { ses.ensureWork(); }
     if (k === 'crop') { setCropRatio(cropSt.ratio); }
@@ -947,9 +947,7 @@ async function openStudio(item) {
   function pickAudioFromVideo() {
     const vids = mediaItems().filter((i) => i.type === 'video' && i.id !== item.id);
     if (!vids.length) { toast('لا توجد فيديوهات أخرى في المكتبة', 'info'); return; }
-    const mm = modal('اختر فيديو لاستخدام صوته', h('div', { class: 'grid' }, vids.map((it) => h('div', { class: 'card' },
-      h('div', { class: 'thumb', onClick: async () => { try { toast('جارٍ فصل الصوت…', 'info', 2500); setAudio(await decodeBlob(it.blob), it.name + ' (صوت)'); mm.close(); renderPanel(); } catch (e) { toast(e.message || 'تعذّر فصل الصوت', 'bad', 5000); } } }, h('img', { src: it.thumb, alt: it.name, loading: 'lazy' })),
-      h('div', { class: 'cbody' }, h('div', { class: 'cname', title: it.name }, baseName(it.name)))))), {});
+    mediaPicker({ title: 'اختر فيديو لاستخدام صوته', items: vids, onDone: async ([it]) => { try { toast('جارٍ فصل الصوت…', 'info', 2500); setAudio(await decodeBlob(it.blob), it.name + ' (صوت)'); renderPanel(); } catch (e) { toast(e.message || 'تعذّر فصل الصوت', 'bad'); } } });
   }
   /* ---- مونتاج الفيديو: السرعة والتلاشي ولقطة ---- */
   function panelVideo() {
@@ -990,7 +988,7 @@ async function openStudio(item) {
         btn('شعار من الجهاز', { cls: 'sm', ic: 'plus', onClick: () => fi.click() }),
         btn('شعار من المكتبة', { cls: 'sm', ic: 'image', onClick: () => {
           const imgs = mediaItems().filter((i) => i.type === 'image' && i.id !== item.id); if (!imgs.length) { toast('لا توجد صور أخرى في المكتبة', 'info'); return; }
-          const mm = modal('اختر الشعار', h('div', { class: 'grid' }, imgs.map((it) => h('div', { class: 'card' }, h('div', { class: 'thumb', onClick: () => { mm.close(); addLogo(it.blob); } }, h('img', { src: it.thumb, alt: it.name, loading: 'lazy' })), h('div', { class: 'cbody' }, h('div', { class: 'cname' }, baseName(it.name)))))), {});
+          mediaPicker({ title: 'اختر الشعار', items: imgs, onDone: ([it]) => addLogo(it.blob) });
         } }),
         btn('علامة نصية', { cls: 'sm', ic: 'plus', onClick: () => { ses.texts.push({ text: '© اسمك', x: 0.8, y: 0.92, size: 0.05, color: '#ffffff', font: 'Tahoma', bold: true, stroke: false, strokeColor: '#000000', shadow: true, alpha: 0.7 }); ses.sel = ses.texts.length - 1; setTab('text'); } }), fi));
     const logos = ses.stickers.map((st, i) => [st, i]).filter(([st]) => st.kind === 'logo');
@@ -1063,9 +1061,7 @@ async function openStudio(item) {
   function pickBgImage(done) {
     const items = mediaItems().filter((i) => i.type === 'image' && i.id !== item.id);
     if (!items.length) { toast('لا توجد صور أخرى في المكتبة لاستخدامها كخلفية', 'info'); return; }
-    const mm = modal('اختر صورة الخلفية', h('div', { class: 'grid' }, items.map((it) => h('div', { class: 'card' },
-      h('div', { class: 'thumb', onClick: async () => { try { await ses.setBgImage(it.blob); mm.close(); done(); } catch { toast('تعذّر تحميل الصورة', 'bad'); } } }, h('img', { src: it.thumb, alt: it.name, loading: 'lazy' })),
-      h('div', { class: 'cbody' }, h('div', { class: 'cname', title: it.name }, it.name))))), {});
+    mediaPicker({ title: 'اختر صورة الخلفية', items, onDone: async ([it]) => { try { await ses.setBgImage(it.blob); done(); } catch { toast('تعذّر تحميل الصورة', 'bad'); } } });
   }
 
   /* ---- ملصقات وأشكال ---- */
@@ -1158,7 +1154,7 @@ async function openStudio(item) {
     const t = ses.texts[ses.sel];
     if (t) {
       const upd = () => { ses.dirty = true; };
-      const ta = h('textarea', { onInput: () => { t.text = ta.value; upd(); } }); ta.value = t.text;
+      const ta = h('textarea', { class: 'st-ta', rows: 4, placeholder: 'اكتب النص هنا…', onInput: () => { t.text = ta.value; upd(); } }); ta.value = t.text;
       const size2 = h('input', { type: 'range', min: 2, max: 25, value: Math.round(t.size * 100), onInput: () => { t.size = size2.value / 100; upd(); } });
       const col = h('input', { type: 'color', value: t.color, onInput: () => { t.color = col.value; upd(); } });
       const scol = h('input', { type: 'color', value: t.strokeColor, onInput: () => { t.strokeColor = scol.value; upd(); } });

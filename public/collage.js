@@ -80,9 +80,15 @@ function openCollage(first) {
 
   async function setCell(i, it) { await load(it); st.cells[i] = mkCell(it); dirty = true; renderPanel(); }
   function pickInto(i) {
-    const mm = modal('اختر صورة', h('div', { class: 'grid' }, imgs.map((it) => h('div', { class: 'card' },
-      h('div', { class: 'thumb', onClick: async () => { try { await setCell(i, it); mm.close(); } catch { toast('تعذّر تحميل الصورة', 'bad'); } } }, h('img', { src: it.thumb, alt: it.name, loading: 'lazy' })),
-      h('div', { class: 'cbody' }, h('div', { class: 'cname', title: it.name }, it.name))))), {});
+    const cur = st.cells[i], others = st.cells.filter((x, j) => x && j !== i).map((x) => x.id);
+    mediaPicker({ title: 'اختر صورة للخلية ' + (i + 1), items: imgs, selected: cur ? [cur.id] : [], used: others,
+      onDone: async ([it]) => { try { await setCell(i, it); } catch { toast('تعذّر تحميل الصورة', 'bad'); } } });
+  }
+  function pickMany() {
+    const n = st.cells.length;
+    mediaPicker({ title: 'اختر الصور للكولاج', items: imgs, multi: true, max: n, selected: st.cells.filter(Boolean).map((x) => x.id),
+      hint: `اختر حتى ${n} صور — تُوضع بالترتيب في الخلايا (الرقم = رقم الخلية).`,
+      onDone: async (list) => { try { for (const it of list) await load(it); st.cells = st.cells.map((_, j) => (list[j] ? mkCell(list[j]) : null)); dirty = true; renderPanel(); } catch { toast('تعذّر تحميل الصور', 'bad'); } } });
   }
   const slider = (label, obj, key, min, max, fmt, after) => {
     const val = h('span', { class: 'val' }, fmt(obj[key]));
@@ -99,6 +105,7 @@ function openCollage(first) {
     const bg = h('input', { type: 'color', value: st.bg, onInput: () => { st.bg = bg.value; dirty = true; } });
     w.append(h('div', { class: 'row', style: { margin: '8px 0' } }, h('label', { class: 'tf' }, 'لون الخلفية', bg), ...['#ffffff', '#000000', '#f5f0e6', '#1e1b4b', '#fde68a'].map((c) => h('button', { class: 'cp-sw', style: { background: c, width: '24px', height: '24px' }, onClick: () => { st.bg = c; bg.value = c; dirty = true; } }))));
     const c = st.cells[st.sel];
+    w.append(btn('اختيار الصور للكولاج (متعدد)', { cls: 'primary sm', ic: 'image', onClick: pickMany }));
     w.append(h('h4', {}, `الخلية المحددة (${st.sel + 1})`), h('div', { class: 'note' }, 'اضغط على خلية لتحديدها، واسحب الصورة داخلها لتحريكها.'));
     if (c) w.append(slider('تكبير', c, 'zoom', 1, 4, (v) => Math.round(v * 100) + '%'));
     w.append(h('div', { class: 'row' }, btn(c ? 'تغيير الصورة' : 'اختيار صورة', { cls: 'sm', onClick: () => pickInto(st.sel) }), c ? btn('إفراغ', { cls: 'sm', onClick: () => { st.cells[st.sel] = null; dirty = true; renderPanel(); } }) : null,
